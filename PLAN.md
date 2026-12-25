@@ -115,8 +115,8 @@ decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code
   tool unreachable, the game shows its connection error after 12 s.
 - Public server (2026-12-25): `http://master.beattogether.systems:8989`, status `http://master.beattogether.systems/status`
   (port 80, so `statusUrl` must be set). The PS4 created a lobby there and left.
-- The test console's DNS refuses every lookup (`sceNetResolverStartNtoa`: 0x8041013d), so the public server was reached by its
-  numeric address (198.98.51.139 on that day). With names the game shows "Multiplayer Unavailable (MUR-1)".
+- The test console's DNS refused every lookup at first (`sceNetResolverStartNtoa`: 0x8041013d; the game then shows
+  "Multiplayer Unavailable (MUR-1)"). After Siggi fixed the DNS, the server is reached by name, lobby included.
 - Windows asks once whether `steam-login.exe` may be reached from the network. If that was refused or closed,
   `tools/steam-login/allow-firewall.ps1` fixes it.
 
