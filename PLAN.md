@@ -9,9 +9,62 @@ Online multiplayer on PS4 through a community (BeatTogether) server, as the PC m
 | Part | Status |
 |---|---|
 | Repository | ✅ Submodules (bridge, CustomMaps), CLAUDE.md, PS4 lock hook, plugin skeleton that builds |
-| Recon | ⬜ Server settings, PSN login, protocol version and servers, custom levels in lobbies |
-| Plan | ⬜ To agree with Siggi |
+| Recon | ✅ From source and the dump (below); nothing run on the console yet |
+| Plan | ✅ Order agreed with Siggi (2026-12-25) |
+| Step 1: lobby on our own server | ⬜ Started |
 
 ## Steps
 
-To be written after the recon, with Siggi.
+Order agreed with Siggi (2026-12-25):
+
+1. **Join a lobby on our own server** (BeatTogether.UnifiedServer on the PC, `AuthenticateClients: false`) with
+   built-in songs: server settings, PSN / PS Plus checks skipped, own login identity.
+2. **Steam login** (waits for the BeatTogether team's answer, see Decisions): the PC tool, and the plugin using it; then the public BeatTogether server.
+3. **Custom songs everyone already has:** custom levels in the lobby's song selection, "modded" player state,
+   entitlement answers.
+4. **Song info packets and automatic downloads** (MultiplayerCore's packets, message type 100; BeatSaverDownloader's API).
+5. **Lobbies over 5 players, server picker UI.**
+
+## Decisions (Siggi)
+
+- 2026-12-25: The mod skips the PSN and PS Plus checks when a community server is selected.
+- 2026-12-25: The public BeatTogether server doesn't support PS4, although its software knows the platform. To join it
+  we may need to log in as a Steam client, with a tool on a PC that has the Steam version and forwards Steam
+  authentication tokens "or something like that".
+- 2026-12-25: Siggi asked in the BeatTogether Discord whether a PS4 port may pretend to be a Steam client and relay
+  Steam tokens from a PC. No answer yet: don't build the Steam login or connect to the public server before it.
+- 2026-12-25: Without the Steam login, the player has a persistent ID kept in the config file (made up once, not the
+  PSN account id). The player name comes from the same file (proposed, Siggi hasn't objected).
+
+## Recon findings (2026-12-25)
+
+Sources: github.com/BeatTogether, Goobwabber/MultiplayerCore, EnderdracheLP/MultiplayerCore.Quest; PC 1.40.6/1.40.8
+decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code.
+
+- PC BeatTogether is only a server picker. MultiplayerCore does the work. The Quest ports are native C++ and hook the
+  same IL2CPP code: the best reference. They define new C# classes, which our bridge can't do.
+- The PS4 game is version `1.40.100`, network protocol 9 (as PC 1.40.8). The master server's default config groups
+  1.40.0 to 1.47.0; the live config is unknown.
+- Server settings: write the fields of `NetworkConfigSO` (`_maxPartySize` 0x18, `_multiplayerStatusUrl` 0x38,
+  `_quickPlaySetupUrl` 0x40, `_graphUrl` 0x48, `_forceGameLift` 0x58), as Quest does; `IgnoranceClient.Start`: `UseSsl`
+  off. Public server: API `http://master.beattogether.systems:8989`, status `http://master.beattogether.systems/status`.
+- PSN gates: `MultiplayerModeSelectionFlowCoordinator.CheckPsMultiplayerAvailabilityAsync` / `CheckPsPremiumAvailabilityAsync`.
+- Login: `PS4PlatformUserModel.GetUserAuthToken` asks PSN for a real auth code. It and the PSN account id must never
+  go to a community server (plain HTTP).
+
+### Steam login
+
+- PC sends platform 3 (Steam), the SteamID64 and a hex ticket from `SteamUser.GetAuthTicketForWebApi(null)`
+  (`SteamPlatformUserModel`). The master server passes ticket and SteamID to BeatSaver's `/users/verify`.
+- Plugin side: `PlatformAuthenticationTokenProvider` holds platform, user id, name and hashed id
+  (`"Steam#" + SteamID`, hashed; the server computes the same). Set them there rather than in `GetUserInfo`, so the
+  rest of the game (leaderboards) keeps its PSN user. `GetUserAuthToken` returns the tool's ticket.
+- The server checks a ticket only when it opens a session. Get a new one per login (Valve: session tickets are for
+  one use; how long a Web API ticket lives isn't documented).
+- Tool: needs Steam running, signed in to an account that owns the game; app id 620980; `steam_api64.dll` from the
+  installed game (don't ship it). Steam will probably show the account as playing Beat Saber.
+- A ticket is a credential: hand it only to the paired PS4, never log it, send it only to the selected community
+  server, never to Beat Games' servers.
+- The same Steam account can't be in one lobby twice (the server refuses the second player).
+- Untested: whether a ticket fetched by the tool passes BeatSaver's check, and when the PS4 game creates the token
+  provider without a PSN login.
