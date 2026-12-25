@@ -15,7 +15,7 @@ Online multiplayer on PS4 through a community (BeatTogether) server, as the PC m
 | Step 2: Steam login | ✅ Our own server with login checks on, and the public BeatTogether server: the PS4 created a lobby there and left (one player) |
 | Step 3: custom songs everyone has | ✅ On our own server, one player: play a custom song, an unplayable one is refused. With a PC (1.40.8) in the lobby: both played a custom song (2026-12-25) |
 | Step 4a: song info | ✅ On our own server with a PC: names of missing songs shown, our picks announced |
-| Step 4b: automatic downloads | Next |
+| Step 4b: automatic downloads | ✅ On our own server with a PC as host: the picked song was downloaded and reported as ready in 3.3 s. Not played yet; failures not tested |
 
 ## Steps
 
@@ -149,3 +149,14 @@ decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code
   in the lobby). `LevelBar.Setup(BeatmapKey)` is inlined, so `BeatmapSelectionView.SetBeatmap` is hooked.
 - Missing: covers of songs this console doesn't have (default cover), and the required mods of our own picks (sent as
   none).
+
+## Step 4b: automatic downloads (`src/download.c`)
+
+- When the lobby picks a custom song that isn't in the library, BeatSaverDownloader (its existing API:
+  `beatsaverdownloader_request_url` with `https://r2cdn.beatsaver.com/<hash>.zip` and the hash) installs that exact
+  version. Suggestions alone don't start a download. Without that plugin nothing is downloaded.
+- Until then the answer is "not owned", so the host can't start early (MultiplayerCore on PC says "not downloaded" and
+  downloads when the level starts). Once CustomMaps has loaded the song and `custommaps_can_play` agrees, the plugin
+  sends "ok" unasked. The server accepts that at any time and updates the Start button.
+- The song display shows the progress or why there is no download behind the artist, then the real cover.
+- A difficulty that others say requires Noodle or Mapping Extensions isn't downloaded.

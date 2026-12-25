@@ -10,6 +10,7 @@
 #include "bridge/il2cpp_bridge.h"
 #include "config.h"
 #include "custommaps.h"
+#include "download.h"
 #include "log.h"
 #include "server.h"
 #include "song_info.h"
@@ -41,6 +42,8 @@ static void on_runtime_ready(void)
         LOG("songs: not all hooks installed: no custom songs in lobbies");
     else if (!song_info_install())
         LOG("song info: not all hooks installed: missing songs may have no name in lobbies");
+    else if (!download_install())
+        LOG("download: not all hooks installed: missing songs aren't downloaded");
 }
 
 static void *attr_entry main_thread(void *arg)

@@ -47,6 +47,12 @@ int main(void)
     assert(!strcmp(a.author, "author") && !strcmp(a.mapper, "mapper") && !strcmp(a.characteristic, "Standard"));
     assert(a.bpm == 128.5f && a.duration == 200.25f && a.difficulty == 4 && a.tail_len > 0);
 
+    assert(mp_beatmap_requires(&a, 4, "Chroma") && !mp_beatmap_requires(&a, 3, "Chroma"));
+    assert(!mp_beatmap_requires(&a, 4, "Noodle Extensions"));
+    b = a;
+    for (b.tail_len = 0; b.tail_len < 13; b.tail_len++)
+        assert(!mp_beatmap_requires(&b, 4, "Chroma"));
+
     // Written: length (two bytes here), session type, MultiplayerCore's type, then the same content again.
     const size_t len = mp_beatmap_write(&a, out, sizeof(out));
     assert(len > 130 && (out[0] & 0x80) && !(out[1] & 0x80));

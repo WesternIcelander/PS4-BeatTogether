@@ -13,6 +13,7 @@
 
 #include "bridge/il2cpp_bridge.h"
 #include "custommaps.h"
+#include "download.h"
 #include "log.h"
 #include "server.h"
 #include "song_info.h"
@@ -24,8 +25,6 @@
 #define CHARACTERISTIC_SERIALIZED_NAME 0x30 // BeatmapCharacteristicSO._serializedName
 
 #define AT(obj, offset, type) (*(type *)((uint8_t *)(obj) + (offset)))
-
-enum { ENTITLEMENT_NOT_OWNED = 1, ENTITLEMENT_OK = 3 }; // EntitlementsStatus
 
 typedef struct {
     void *characteristic;
@@ -59,13 +58,23 @@ static void (*orig_start_level)(void *, void *, const BeatmapKey *, void *, void
 
 static bool is_custom(const char *level_id) { return strncmp(level_id, CUSTOM_PREFIX, strlen(CUSTOM_PREFIX)) == 0; }
 
-// Whether this console can play a custom level. With a characteristic: that difficulty; without: any of it.
-static bool can_play(const char *level_id, const char *characteristic, int difficulty)
+const char *songs_hash(const char *level_id)
 {
-    const char *hash = level_id + strlen(CUSTOM_PREFIX);
-    custommaps_has_hash_fn has_hash = (custommaps_has_hash_fn)custommaps_find("custommaps_has_hash");
+    const char *hash = is_custom(level_id) ? level_id + strlen(CUSTOM_PREFIX) : NULL;
     // Anything after the hash marks a local duplicate, which other players can't have.
-    if (!has_hash || strlen(hash) != 40 || !has_hash(hash)) {
+    return hash && strlen(hash) == 40 && strspn(hash, "0123456789abcdefABCDEF") == 40 ? hash : NULL;
+}
+
+bool songs_in_library(const char *level_id)
+{
+    const char *hash = songs_hash(level_id);
+    custommaps_has_hash_fn has_hash = (custommaps_has_hash_fn)custommaps_find("custommaps_has_hash");
+    return hash && has_hash && has_hash(hash);
+}
+
+bool songs_can_play(const char *level_id, const char *characteristic, int difficulty)
+{
+    if (!songs_in_library(level_id)) {
         LOG("songs: %s: not in the library", level_id);
         return false;
     }
@@ -112,7 +121,7 @@ static Il2CppObject *hook_get_entitlement(void *self, Il2CppString *level_id, co
     if (!method)
         method = bridge_find_method(NULL, "", "NetworkPlayerEntitlementChecker", "GetEntitlementStatus", 1);
     const bool picked = strcmp(id, g_selected.level_id) == 0;
-    const bool ok = can_play(id, picked ? g_selected.characteristic : "", g_selected.difficulty);
+    const bool ok = songs_can_play(id, picked ? g_selected.characteristic : "", g_selected.difficulty);
     LOG("songs: %s: %s", id, ok ? "can play" : "can't play");
     return finished_task_int(method, ok ? ENTITLEMENT_OK : ENTITLEMENT_NOT_OWNED);
 }
@@ -132,6 +141,9 @@ static void hook_set_selected(void *self, void *user_id, void *key, const Method
 {
     note_chart(key);
     orig_set_selected(self, user_id, key, mi);
+    if (server_applied() && is_custom(g_selected.level_id) && custommaps_find("custommaps_has_hash") &&
+        !songs_in_library(g_selected.level_id))
+        download_start(AT(self, 0x20, void *), g_selected.level_id, g_selected.characteristic, g_selected.difficulty);
 }
 
 // LobbyPlayersDataModel.HandleMenuRpcManagerRecommendBeatmap: another player suggests a level.
@@ -168,7 +180,7 @@ static Il2CppObject *hook_load_level(void *self, void *setup, const MethodInfo *
     Chart chart;
     chart_of(&AT(setup, 0x10, BeatmapKey), &chart);
     if (!server_applied() || !is_custom(chart.level_id) ||
-        (chart.characteristic[0] && can_play(chart.level_id, chart.characteristic, chart.difficulty)))
+        (chart.characteristic[0] && songs_can_play(chart.level_id, chart.characteristic, chart.difficulty)))
         return orig_load_level(self, setup, mi);
     LOG("songs: only watching %s", chart.level_id);
     static const MethodInfo *method;

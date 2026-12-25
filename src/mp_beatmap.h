@@ -24,3 +24,5 @@ bool mp_beatmap_read(const uint8_t *data, size_t len, MpBeatmap *out);
 // Writes the queue entry for the game's reliable queue (length, message types, name, content). Returns its size, or 0
 // if it doesn't fit.
 size_t mp_beatmap_write(const MpBeatmap *map, uint8_t *out, size_t cap);
+// Whether a difficulty is known to require this mod.
+bool mp_beatmap_requires(const MpBeatmap *map, uint32_t difficulty, const char *mod);

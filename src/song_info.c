@@ -9,6 +9,7 @@
 #include "log.h"
 #include "mp_beatmap.h"
 #include "server.h"
+#include "songs.h"
 
 // NetworkPacketSerializer<ByteEnum, object>.INetworkPacketSubSerializer.Deserialize (code shared by all of them)
 #define RVA_SUB_DESERIALIZE 0x18CA860
@@ -27,6 +28,7 @@ typedef struct {
 static MpBeatmap g_known[KNOWN_MAX]; // songs other players named (main thread), the oldest is replaced
 static int g_next;
 static bool g_ready; // everything below was found
+static void *g_levels_model; // BeatmapLevelsModel, lives as long as the game
 static void *g_session; // MultiplayerSessionManager, lives as long as the game
 
 static uintptr_t g_get_level, g_put_bytes, g_is_connected, g_get_player, g_local_user, g_cancel, g_set_text,
@@ -37,11 +39,15 @@ static void (*orig_set_beatmap)(void *, const BeatmapKey *, const MethodInfo *);
 static void (*orig_set_data)(void *, void *, void *, bool, bool, void *, const MethodInfo *);
 static void (*orig_asked)(void *, Il2CppString *, const MethodInfo *);
 
-static const char *hash_of(const char *level_id)
-{
-    const size_t prefix = strlen(CUSTOM_PREFIX);
-    return strncmp(level_id, CUSTOM_PREFIX, prefix) == 0 && strlen(level_id) == prefix + 40 ? level_id + prefix : NULL;
-}
+// Song displays that show a missing song, to update them. The handles keep the objects' memory valid; a display the
+// game destroyed has no native object any more (m_CachedPtr).
+static struct {
+    uint32_t view; // GC handle of a BeatmapSelectionView, 0: free
+    void *characteristic; // an asset, never unloaded
+    int32_t difficulty;
+    char level_id[128];
+} g_shown[4];
+static char g_note[64], g_note_level[128];
 
 static MpBeatmap *known(const char *hash)
 {
@@ -88,10 +94,30 @@ static const char *missing_name(void *levels_model, Il2CppString *level_id, cons
         bridge_string_utf8(level_id, id, sizeof(id));
     if (!server_applied() || strncmp(id, CUSTOM_PREFIX, strlen(CUSTOM_PREFIX)) != 0 || level_of(levels_model, level_id))
         return NULL;
-    const char *hash = hash_of(id);
+    const char *hash = songs_hash(id);
     const MpBeatmap *map = hash ? known(hash) : NULL;
     *author = map ? map->author : "";
     return map && map->name[0] ? map->name : "Unknown custom song";
+}
+
+static void remember(void *view, const BeatmapKey *key, bool missing)
+{
+    int slot = -1;
+    for (int i = 0; i < 4; i++) {
+        void *old = g_shown[i].view ? il2cpp.gchandle_get_target(g_shown[i].view) : NULL;
+        if (g_shown[i].view && (old == view || !old || !AT(old, 0x10, void *))) {
+            il2cpp.gchandle_free(g_shown[i].view);
+            memset(&g_shown[i], 0, sizeof(g_shown[i]));
+        }
+        if (!g_shown[i].view)
+            slot = i;
+    }
+    if (!missing || slot < 0)
+        return;
+    g_shown[slot].view = il2cpp.gchandle_new(view, false);
+    g_shown[slot].characteristic = key->characteristic;
+    g_shown[slot].difficulty = key->difficulty;
+    bridge_string_utf8(key->level_id, g_shown[slot].level_id, sizeof(g_shown[slot].level_id));
 }
 
 static void set_text(void *text, const char *value)
@@ -120,8 +146,10 @@ static void hook_set_beatmap(void *view, const BeatmapKey *key, const MethodInfo
     void *self = AT(view, 0x20, void *); // _levelBar
     if (!self)
         return;
+    g_levels_model = AT(self, 0x90, void *);
     static const char *const difficulties[] = {"Easy", "Normal", "Hard", "Expert", "Expert+"};
     const char *author = "", *name = missing_name(AT(self, 0x90, void *), key->level_id, &author);
+    remember(view, key, name != NULL);
     if (!name)
         return;
     // Stop the previous song's cover from arriving late.
@@ -130,7 +158,11 @@ static void hook_set_beatmap(void *view, const BeatmapKey *key, const MethodInfo
     set_active(AT(self, 0x40, void *), true);
     set_active(AT(self, 0x48, void *), false);
     set_text(AT(self, 0x28, void *), name);
-    set_text(AT(self, 0x30, void *), author);
+    char id[128], line[384];
+    bridge_string_utf8(key->level_id, id, sizeof(id));
+    const bool noted = g_note[0] && strcmp(id, g_note_level) == 0;
+    snprintf(line, sizeof(line), "%s%s%s", author, noted && author[0] ? " - " : "", noted ? g_note : "");
+    set_text(AT(self, 0x30, void *), line);
     set_sprite(AT(self, 0x20, void *), AT(self, 0x88, void *));
     if (AT(self, 0x60, bool)) {
         set_text(AT(self, 0x68, void *), key->difficulty >= 0 && key->difficulty < 5 ? difficulties[key->difficulty] : "");
@@ -138,6 +170,47 @@ static void hook_set_beatmap(void *view, const BeatmapKey *key, const MethodInfo
     }
     if (AT(self, 0x78, bool))
         set_sprite(AT(self, 0x80, void *), AT(self, 0x88, void *));
+}
+
+// Shows a level again on the displays that have it as a missing song.
+static void show_again(const char *level_id)
+{
+    for (int i = 0; i < 4; i++) {
+        void *view = g_shown[i].view ? il2cpp.gchandle_get_target(g_shown[i].view) : NULL;
+        if (!view || !AT(view, 0x10, void *) || strcmp(g_shown[i].level_id, level_id) != 0)
+            continue;
+        const BeatmapKey key = {g_shown[i].characteristic, g_shown[i].difficulty, il2cpp.string_new(level_id)};
+        hook_set_beatmap(view, &key, NULL);
+    }
+}
+
+void song_info_note(const char *level_id, const char *note)
+{
+    snprintf(g_note_level, sizeof(g_note_level), "%s", level_id);
+    snprintf(g_note, sizeof(g_note), "%s", note);
+    show_again(level_id);
+}
+
+bool song_info_refresh(const char *level_id)
+{
+    if (!g_levels_model || !level_of(g_levels_model, il2cpp.string_new(level_id)))
+        return false;
+    show_again(level_id);
+    return true;
+}
+
+bool song_info_needs_unsupported(const char *level_id, const char *characteristic, int difficulty)
+{
+    const char *hash = songs_hash(level_id);
+    const MpBeatmap *map = hash ? known(hash) : NULL;
+    return map && strcmp(map->characteristic, characteristic) == 0 &&
+           (mp_beatmap_requires(map, (uint32_t)difficulty, "Noodle Extensions") ||
+            mp_beatmap_requires(map, (uint32_t)difficulty, "Mapping Extensions"));
+}
+
+bool song_info_connected(void)
+{
+    return g_ready && g_session && ((bool (*)(void *, const MethodInfo *))g_is_connected)(g_session, NULL);
 }
 
 // GameServerPlayerTableCell.SetData: the player list, where such a level has no name.
@@ -161,9 +234,8 @@ void song_info_send(void *players_model, const char *level_id, const char *chara
 {
     static MpBeatmap map;
     static uint8_t bytes[MP_TAIL_MAX + 2048];
-    const char *hash = hash_of(level_id);
-    if (!hash || !characteristic[0] || !g_ready || !server_applied() || !g_session ||
-        !((bool (*)(void *, const MethodInfo *))g_is_connected)(g_session, NULL))
+    const char *hash = songs_hash(level_id);
+    if (!hash || !characteristic[0] || !server_applied() || !song_info_connected())
         return;
     void *manager = AT(g_session, 0xB8, void *);                 // _connectedPlayerManager
     void *queue = manager ? AT(manager, 0xA0, void *) : NULL;    // _reliableDataWriter

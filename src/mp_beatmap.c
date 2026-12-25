@@ -144,3 +144,23 @@ size_t mp_beatmap_write(const MpBeatmap *map, uint8_t *out, size_t cap)
     memmove(out + head, out + 5, w.pos);
     return head + w.pos;
 }
+
+bool mp_beatmap_requires(const MpBeatmap *map, uint32_t difficulty, const char *mod)
+{
+    // Difficulties (1 byte count), each: difficulty, count (1 byte each), names.
+    Reader r = {map->tail, map->tail_len, 0, true};
+    const int difficulties = r.len ? r.data[r.pos++] : 0;
+    for (int i = 0; i < difficulties && r.len - r.pos >= 2; i++) {
+        const uint8_t which = r.data[r.pos++];
+        const int names = r.data[r.pos++];
+        for (int j = 0; j < names; j++) {
+            char name[64];
+            read_text(&r, name, sizeof(name));
+            if (!r.ok)
+                return false;
+            if (which == difficulty && strcmp(name, mod) == 0)
+                return true;
+        }
+    }
+    return false;
+}
