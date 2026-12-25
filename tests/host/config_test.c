@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "steam_reply.h"
 
 int main(void)
 {
@@ -44,6 +45,32 @@ int main(void)
     assert(n && config_parse(&d, text, n, err, sizeof(err)));
     assert(!memcmp(&c, &d, sizeof(c)));
     assert(config_format(&c, text, 20) == 0);
+
+    // Steam login: all three members, or none.
+#define STEAM(url, key, id) (PARSE("{\"apiUrl\":\"http://a\",\"steamToolUrl\":\"" url "\",\"steamToolKey\":\"" key \
+                                   "\",\"steamId\":\"" id "\"}") && config_finish(&c, err, sizeof(err)))
+#define KEY "00112233445566778899aabbccddeeff"
+#define ID "76561190000000000"
+    assert(STEAM("", "", "") && !c.steam_url[0]);
+    assert(STEAM("http://10.0.0.2:8990/", KEY, ID));
+    assert(c.steam_ip[0] == 10 && c.steam_ip[3] == 2 && c.steam_port == 8990);
+    assert(!STEAM("http://10.0.0.2", KEY, ID) && !STEAM("http://10.0.0.256:1", KEY, ID));
+    assert(!STEAM("https://10.0.0.2:8990", KEY, ID) && !STEAM("http://10.0.0.2:8990/x", KEY, ID));
+    assert(!STEAM("http://10.0.0.2:0", KEY, ID) && !STEAM("http://10.0.0.2:70000", KEY, ID));
+    assert(!STEAM("http://10.0.0.2:8990", "short", ID) && !STEAM("http://10.0.0.2:8990", KEY, "123"));
     puts("config: ok");
+
+    char ticket[STEAM_TICKET_CAP], why[24];
+#define REPLY(s) steam_reply_parse(s, strlen(s), ticket, why, sizeof(why))
+    assert(REPLY("HTTP/1.1 200 OK\r\nA: b\r\n\r\n14AAff") && !strcmp(ticket, "14AAff"));
+    assert(!REPLY("HTTP/1.1 200 OK\r\n\r\n14A") && !ticket[0]);
+    assert(!REPLY("HTTP/1.1 200 OK\r\n\r\n") && !REPLY("HTTP/1.1 200 OK\r\n\r\nzz") && !REPLY("") && !REPLY("SSH-2.0"));
+    assert(!REPLY("HTTP/1.1 503 X\r\n\r\nSteam is offline\n") && !strcmp(why, "Steam is offline?"));
+    assert(!REPLY("HTTP/1.1 503 X\r\n\r\nmuch longer than the room for it") && strlen(why) == sizeof(why) - 1);
+    memset(text, 'A', sizeof(text));
+    memcpy(text, "HTTP/1.1 200 OK\r\n\r\n", 19);
+    assert(!steam_reply_parse(text, sizeof(text), ticket, why, sizeof(why)));
+    assert(steam_reply_parse(text, 19 + STEAM_TICKET_CAP - 1, ticket, why, sizeof(why)));
+    puts("steam reply: ok");
     return 0;
 }

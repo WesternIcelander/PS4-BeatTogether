@@ -12,7 +12,8 @@ Online multiplayer on PS4 through a community (BeatTogether) server, as the PC m
 | Recon | ✅ From source and the dump (below) |
 | Plan | ✅ Order agreed with Siggi (2026-12-25) |
 | Step 1: lobby on our own server | ✅ On the console: create a lobby, start a built-in song, fail it, results, back to the lobby, leave, open Online again. One player only |
-| Step 2: Steam login | ⬜ Next, on our own server |
+| Step 2: Steam login | ✅ On our own server, login checks on: the PS4's ticket passes BeatSaver's check. Part 4 (public server) next |
+| Step 3: custom songs everyone has | ✅ On our own server, one player: play a custom song, an unplayable one is refused |
 
 ## Steps
 
@@ -25,13 +26,17 @@ Order agreed with Siggi (2026-12-25):
    2. Plugin: with the tool set in the config, logs in as that Steam player (platform 3) with a new ticket per login.
       Test with login checks off.
    3. Test with login checks on (`AuthenticateClients: true`). Our server then sends the ticket and SteamID to BeatSaver
-      (`https://api.beatsaver.com/users/verify`): ask Siggi before the first time. The server also lets players in when
+      (`https://api.beatsaver.com/users/verify`): Siggi allowed that (2026-12-25). The server also lets players in when
       that request fails, so only "Authentication success" in its log counts.
-   4. The public BeatTogether server: only after the BeatTogether team's okay.
+   4. Test on the public BeatTogether server, once the PS4 has passed 2 and 3 on ours (Siggi's go-ahead, 2026-12-25).
 3. **Custom songs everyone already has:** custom levels in the lobby's song selection, "modded" player state,
    entitlement answers.
 4. **Song info packets and automatic downloads** (MultiplayerCore's packets, message type 100; BeatSaverDownloader's API).
 5. **Lobbies over 5 players, server picker UI.**
+6. **`https://` community servers on old firmware** (Siggi, 2026-12-25: PS4 5.05 lacks the Let's Encrypt roots;
+   BeatSaverDownloader bundles its own). That trick covers only its own `sceHttp` connection. The game's server requests use
+   .NET `HttpClient` with Unity's TLS (`Mono.Unity.UnityTlsProvider.ValidateCertificate`), so the roots would have to be
+   added there. Not needed for `http://` servers: ours and the public one.
 
 ## Decisions (Siggi)
 
@@ -43,6 +48,9 @@ Order agreed with Siggi (2026-12-25):
   Steam tokens from a PC. No answer yet.
 - 2026-12-25: Build the Steam login anyway and try it on our private server. Don't connect to the BeatTogether team's
   server before they have given their okay.
+- 2026-12-25: Answer in their Discord (kevman95): "I don't think we would ban you for attempting anything though?", no
+  promise about platform bans by others (Steam "probably wouldn't care", Sony "Ehh"). Siggi: probably okay, so we can test on the
+  public server (after the PS4 has passed on ours), and Siggi may show it to them once something works.
 - 2026-12-25: Without the Steam login, the player has a persistent ID kept in the config file (made up once, not the
   PSN account id). The player name comes from the same file (proposed, Siggi hasn't objected).
 - 2026-12-25: Scores from community servers aren't submitted to PSN. Don't prevent other plugins from submitting scores
@@ -99,5 +107,26 @@ decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code
 - A ticket is a credential: hand it only to the paired PS4, never log it, send it only to the selected community
   server, never to Beat Games' servers.
 - The same Steam account can't be in one lobby twice (the server refuses the second player).
-- Untested: whether a ticket fetched by the tool passes BeatSaver's check, and when the PS4 game creates the token
-  provider without a PSN login.
+- Tool: `dotnet build tools/steam-login` → `build/steam-login/bin/steam-login.exe` (`--ps4 <address>` limits it to the PS4). It
+  prints the config lines. Its log never shows tickets.
+- Checked from the PC (2026-12-25) with `AUTH=true tools/server/run.sh`: a real ticket passes BeatSaver's check, a damaged
+  one is rejected. The server checks only platforms in `AuthedClients` (empty by default).
+- On the console (2026-12-25): login with checks off and on, a second login in the same session gets a new ticket. With the
+  tool unreachable, the game shows its connection error after 12 s.
+- Windows asks once whether `steam-login.exe` may be reached from the network. If that was refused or closed,
+  `tools/steam-login/allow-firewall.ps1` fixes it.
+
+## Step 3: custom songs in lobbies (`src/songs.c`)
+
+- `custommaps_can_play` (CustomMaps API 4) decides whether a difficulty can be played: maps with notes off the grid crash the
+  PS4, and CustomMaps' own check only runs in Solo. A missing required mod counts as not playable, as on PC. With an older
+  CustomMaps, no custom song counts as playable.
+- For a new pick the server asks "can you play this level?" before it names the difficulty. So the difficulty comes from the
+  players' suggestions, and the exact one is checked again when the level loads.
+- A song that can't be played here: the console only watches. A song it doesn't have: it watches with a built-in stand-in
+  (`GameplayCoreSceneSetupData` reads the level without a null check); real song info comes with step 4.
+- For custom songs the console doesn't have, the unmodified game would ask PSN's store. The hook answers instead.
+- Checked on the console (2026-12-25, one player, own server): Custom Levels tab in the lobby, picking a song, server gets
+  the answer, a song that isn't playable starts as watching only, results, back to the lobby. "Art Of The Devil" played,
+  failed, results, back to the lobby. Mope Mope Expert+ (notes off the grid) was refused: Start stays off.
+- Not checked yet: the stand-in, a second player, whether PC players see the "modded" state.

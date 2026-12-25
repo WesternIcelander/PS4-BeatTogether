@@ -7,5 +7,5 @@ if command -v cygpath >/dev/null 2>&1; then
   export MSYS_NO_PATHCONV=1
 fi
 exec docker run --rm -v "$project:/work:ro" -w /work ps4-goldhen-build sh -c \
-  'clang -g -Wall -Wextra -Isrc -Iexternal/CustomMaps/src tests/host/config_test.c \
+  'clang -g -Wall -Wextra -Isrc -Iexternal/CustomMaps/src tests/host/config_test.c src/steam_reply.c \
    src/config.c external/CustomMaps/src/json.c -o /tmp/t && /tmp/t'

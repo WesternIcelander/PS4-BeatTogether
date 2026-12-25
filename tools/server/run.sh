@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Runs our own BeatTogether server (BeatTogether.UnifiedServer) in Docker for tests with the PS4. It doesn't check
-# logins, so only offer it on the home network, and stop it after testing.
+# Runs our own BeatTogether server (BeatTogether.UnifiedServer) in Docker for tests with the PS4. Only offer it on the
+# home network, and stop it after testing. Logins aren't checked, unless AUTH=true: then the server sends each Steam
+# player's ticket and SteamID to BeatSaver (https://api.beatsaver.com/users/verify).
 #
-#   tools/server/run.sh <this PC's LAN address>    start (API on tcp 8989, lobbies on udp 30001-30020)
+#   [AUTH=true] tools/server/run.sh <this PC's LAN address>    start (API on tcp 8989, lobbies on udp 30001-30020)
 #   docker logs -f bt-server                       watch
 #   docker stop bt-server                          stop (the container is removed)
 set -euo pipefail
@@ -29,7 +30,8 @@ exec docker run -d --rm --name bt-server -v "$dir:/server:ro" \
   -p "$ip:8989:8989/tcp" -p "$ip:30001-30020:30001-30020/udp" \
   -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
   -e ServerConfiguration__HostEndpoint="$ip" \
-  -e ServerConfiguration__AuthenticateClients=false \
+  -e ServerConfiguration__AuthenticateClients="${AUTH:-false}" \
+  -e ServerConfiguration__AuthedClients__0=Steam \
   -e ServerConfiguration__MaximumSlots=20 \
   -e Serilog__MinimumLevel__Default=Debug \
   ps4-goldhen-build sh -c 'cp -r /server /tmp/s && cd /tmp/s && chmod +x BeatTogether.UnifiedServer && exec ./BeatTogether.UnifiedServer'

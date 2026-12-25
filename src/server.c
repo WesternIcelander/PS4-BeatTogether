@@ -13,6 +13,7 @@
 #include "bridge/hook.h"
 #include "bridge/il2cpp_bridge.h"
 #include "log.h"
+#include "steam_login.h"
 
 // CUSA12878 2.04. Methods whose name is ambiguous, nested or generic, by dump address.
 #define RVA_INIT_TOKEN_PROVIDER 0x18CEBC0 // NetworkPlayerModel<object>.InitAuthenticationTokenProvider (shared code)
@@ -24,6 +25,7 @@
 #define TASK_RAN_TO_COMPLETION 0x1000000
 #define PLAYER_MODEL_PLATFORM_USER_MODEL 0xA8
 
+#define USERINFO_PLATFORM_STEAM 1
 #define USERINFO_PLATFORM_PS4 3
 #define ENVIRONMENT_PRODUCTION 2
 
@@ -63,6 +65,16 @@ static Il2CppObject *finished_task(const MethodInfo *method, Il2CppObject *resul
     *(int32_t *)((uint8_t *)task + TASK_STATE_FLAGS) = TASK_RAN_TO_COMPLETION;
     return task;
 }
+
+Il2CppObject *finished_task_int(const MethodInfo *method, int32_t result)
+{
+    Il2CppObject *task = finished_task(method, NULL);
+    if (task)
+        *(int32_t *)((uint8_t *)task + TASK_RESULT) = result;
+    return task;
+}
+
+bool server_applied(void) { return g_applied; }
 
 static void apply_settings(void *self)
 {
@@ -104,8 +116,11 @@ static void hook_ignorance_start(void *self, const MethodInfo *mi)
 
 // GameLiftPlayerSessionProvider.PollUpdate only pings Amazon's official server regions: a community server has no use
 // for them. It runs every frame, so it also keeps the cross-platform login off, which would ask for a real PSN token.
+static void finish_steam_login(void);
+
 static void hook_poll_update(void *self, const MethodInfo *mi)
 {
+    finish_steam_login();
     uint8_t *flag = *(uint8_t **)((uint8_t *)self + 0x20); // _xPlatformAuthFeatureFlag
     if (flag)
         flag[0x10] = 0; // UseXPlatformAuth
@@ -196,8 +211,9 @@ static Il2CppObject *hook_init_provider(void *self, const MethodInfo *mi)
     Il2CppObject *provider = info && provider_ctor ? il2cpp.object_new(provider_class) : NULL;
     Il2CppObject *task = NULL;
     if (provider) {
-        int32_t platform = USERINFO_PLATFORM_PS4;
-        void *info_args[3] = {&platform, il2cpp.string_new(g_config->player_id),
+        const bool steam = g_config->steam_url[0] != 0;
+        int32_t platform = steam ? USERINFO_PLATFORM_STEAM : USERINFO_PLATFORM_PS4;
+        void *info_args[3] = {&platform, il2cpp.string_new(steam ? g_config->steam_id : g_config->player_id),
                               il2cpp.string_new(g_config->player_name)};
         bridge_invoke(info_ctor, info, info_args, err, sizeof(err));
         if (!err[0]) {
@@ -212,7 +228,56 @@ static Il2CppObject *hook_init_provider(void *self, const MethodInfo *mi)
         LOG("server: can't make the login (%s)", err[0] ? err : "class or method missing");
         return finished_task(mi, NULL);
     }
-    LOG("server: logging in as \"%s\"", g_config->player_name);
+    LOG("server: logging in as \"%s\"%s", g_config->player_name, g_config->steam_url[0] ? " (Steam)" : "");
+    return task;
+}
+
+// The Task<PlatformUserAuthTokenData> the game waits on while the PC tool is asked for a Steam ticket.
+static uint32_t g_login_task; // GC handle, 0 = none
+static Il2CppObject *token_data(Il2CppClass *klass, const char *token)
+{
+    Il2CppObject *data = klass && token ? il2cpp.object_new(klass) : NULL;
+    if (data) {
+        set_ref(data, 0x10, il2cpp.string_new(token));      // token
+        *((uint8_t *)data + 0x18) = ENVIRONMENT_PRODUCTION; // validPlatformEnvironment
+    }
+    return data;
+}
+
+// Every frame, on the main thread: hands a ticket that has arrived to the waiting login. Without a ticket the login
+// gets none, and the game shows its connection error.
+static void finish_steam_login(void)
+{
+    if (!g_login_task || steam_login_state() != STEAM_DONE)
+        return;
+    Il2CppObject *task = il2cpp.gchandle_get_target(g_login_task);
+    Il2CppObject *data = token_data(bridge_find_class(NULL, "", "PlatformUserAuthTokenData"), steam_login_ticket());
+    steam_login_clear();
+    il2cpp.gchandle_free(g_login_task);
+    g_login_task = 0; // before the call: the game goes on inside it and may ask for the next ticket
+    char err[256] = "";
+    void *args[1] = {data};
+    bridge_invoke(il2cpp.class_get_method_from_name(*(Il2CppClass **)task, "TrySetResult", 1), task, args, err,
+                  sizeof(err));
+    if (err[0])
+        LOG("server: Steam login: %s", err);
+}
+
+static Il2CppObject *start_steam_login(const MethodInfo *method)
+{
+    if (g_login_task) // cancelled and tried again: the same ticket will do, nothing has used it yet
+        return il2cpp.gchandle_get_target(g_login_task);
+    Il2CppClass *klass = il2cpp.class_from_type(method_get_return_type(method));
+    const MethodInfo *ctor = klass ? il2cpp.class_get_method_from_name(klass, ".ctor", 0) : NULL;
+    Il2CppObject *task = ctor && il2cpp.class_get_method_from_name(klass, "TrySetResult", 1) ? il2cpp.object_new(klass) : NULL;
+    char err[256] = "";
+    if (task)
+        bridge_invoke(ctor, task, NULL, err, sizeof(err)); // the constructor of a task that is completed by hand
+    if (!task || err[0] || !steam_login_start(g_config)) {
+        LOG("server: can't start the Steam login %s", err);
+        return finished_task(method, NULL);
+    }
+    g_login_task = il2cpp.gchandle_new(task, false);
     return task;
 }
 
@@ -225,15 +290,12 @@ static Il2CppObject *hook_auth_token(void *self, const MethodInfo *mi)
         klass = bridge_find_class(NULL, "", "PlatformUserAuthTokenData");
         method = bridge_find_method(NULL, "", "PS4PlatformUserModel", "GetUserAuthToken", 0);
     }
-    Il2CppObject *data = klass ? il2cpp.object_new(klass) : NULL;
-    if (data) {
-        set_ref(data, 0x10, il2cpp.string_new(DUMMY_TOKEN));             // token
-        *((uint8_t *)data + 0x18) = ENVIRONMENT_PRODUCTION;              // validPlatformEnvironment
-    }
-    return finished_task(method, data);
+    if (g_config->steam_url[0] && g_applied) // a ticket only ever goes to the community server
+        return start_steam_login(method);
+    return finished_task(method, token_data(klass, DUMMY_TOKEN));
 }
 
-static bool hook_named(const char *klass, const char *ns, const char *method, int argc, void *replacement, void **orig)
+bool hook_named(const char *klass, const char *ns, const char *method, int argc, void *replacement, void **orig)
 {
     uintptr_t addr = bridge_method_addr(NULL, ns, klass, method, argc);
     if (!addr)

@@ -12,6 +12,7 @@
 #include "custommaps.h"
 #include "log.h"
 #include "server.h"
+#include "songs.h"
 
 #define attr_public __attribute__((visibility("default")))
 // GoldHEN calls the plugin entry points with a misaligned stack; realign so -O2 SSE stores do not fault.
@@ -31,8 +32,12 @@ static bool g_enabled;
 // Runs on the game's main thread right after il2cpp_init returns, before any managed code.
 static void on_runtime_ready(void)
 {
-    if (g_enabled && !server_install(&g_config))
+    if (!g_enabled)
+        return;
+    if (!server_install(&g_config))
         LOG("server: not all hooks installed, see above");
+    else if (!songs_install())
+        LOG("songs: not all hooks installed: no custom songs in lobbies");
 }
 
 static void *attr_entry main_thread(void *arg)
