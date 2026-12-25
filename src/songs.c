@@ -15,6 +15,7 @@
 #include "custommaps.h"
 #include "log.h"
 #include "server.h"
+#include "song_info.h"
 
 #define CUSTOM_PREFIX "custom_level_"
 #define CUSTOM_PACK "custom_levelpack_CustomLevels"
@@ -156,6 +157,7 @@ static void chart_of(const BeatmapKey *key, Chart *out)
 static void hook_set_local(void *self, const BeatmapKey *key, const MethodInfo *mi)
 {
     chart_of(key, &g_selected);
+    song_info_send(self, g_selected.level_id, g_selected.characteristic, g_selected.difficulty);
     orig_set_local(self, key, mi);
 }
 
@@ -217,6 +219,7 @@ static void hook_start_level(void *self, void *mode, const BeatmapKey *key, void
 static void hook_start_session(void *self, int32_t type, void *players, const MethodInfo *mi)
 {
     orig_start_session(self, type, players, mi);
+    song_info_session(self);
     memset(&g_selected, 0, sizeof(g_selected));
     if (server_applied() && custommaps_find("custommaps_has_hash"))
         ((void (*)(void *, Il2CppString *, bool, const MethodInfo *))g_set_player_state)(

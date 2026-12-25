@@ -12,6 +12,7 @@
 #include "custommaps.h"
 #include "log.h"
 #include "server.h"
+#include "song_info.h"
 #include "songs.h"
 
 #define attr_public __attribute__((visibility("default")))
@@ -38,6 +39,8 @@ static void on_runtime_ready(void)
         LOG("server: not all hooks installed, see above");
     else if (!songs_install())
         LOG("songs: not all hooks installed: no custom songs in lobbies");
+    else if (!song_info_install())
+        LOG("song info: not all hooks installed: missing songs may have no name in lobbies");
 }
 
 static void *attr_entry main_thread(void *arg)
