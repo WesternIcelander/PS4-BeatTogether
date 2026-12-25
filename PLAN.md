@@ -12,6 +12,7 @@ Online multiplayer on PS4 through a community (BeatTogether) server, as the PC m
 | Recon | ✅ From source and the dump (below) |
 | Plan | ✅ Order agreed with Siggi (2026-12-25) |
 | Step 1: lobby on our own server | ✅ On the console: create a lobby, start a built-in song, fail it, results, back to the lobby, leave, open Online again. One player only |
+| Step 2: Steam login | ⬜ Next, on our own server |
 
 ## Steps
 
@@ -19,7 +20,14 @@ Order agreed with Siggi (2026-12-25):
 
 1. **Join a lobby on our own server** (BeatTogether.UnifiedServer on the PC, `AuthenticateClients: false`) with
    built-in songs: server settings, PSN / PS Plus checks skipped, own login identity.
-2. **Steam login** (waits for the BeatTogether team's answer, see Decisions): the PC tool, and the plugin using it; then the public BeatTogether server.
+2. **Steam login**, on our own server only (see Decisions):
+   1. PC tool: gets a Steam ticket and hands it to the paired PS4 only.
+   2. Plugin: with the tool set in the config, logs in as that Steam player (platform 3) with a new ticket per login.
+      Test with login checks off.
+   3. Test with login checks on (`AuthenticateClients: true`). Our server then sends the ticket and SteamID to BeatSaver
+      (`https://api.beatsaver.com/users/verify`): ask Siggi before the first time. The server also lets players in when
+      that request fails, so only "Authentication success" in its log counts.
+   4. The public BeatTogether server: only after the BeatTogether team's okay.
 3. **Custom songs everyone already has:** custom levels in the lobby's song selection, "modded" player state,
    entitlement answers.
 4. **Song info packets and automatic downloads** (MultiplayerCore's packets, message type 100; BeatSaverDownloader's API).
@@ -32,7 +40,9 @@ Order agreed with Siggi (2026-12-25):
   we may need to log in as a Steam client, with a tool on a PC that has the Steam version and forwards Steam
   authentication tokens "or something like that".
 - 2026-12-25: Siggi asked in the BeatTogether Discord whether a PS4 port may pretend to be a Steam client and relay
-  Steam tokens from a PC. No answer yet: don't build the Steam login or connect to the public server before it.
+  Steam tokens from a PC. No answer yet.
+- 2026-12-25: Build the Steam login anyway and try it on our private server. Don't connect to the BeatTogether team's
+  server before they have given their okay.
 - 2026-12-25: Without the Steam login, the player has a persistent ID kept in the config file (made up once, not the
   PSN account id). The player name comes from the same file (proposed, Siggi hasn't objected).
 - 2026-12-25: Scores from community servers aren't submitted to PSN. Don't prevent other plugins from submitting scores
