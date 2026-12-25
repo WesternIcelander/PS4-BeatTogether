@@ -1,5 +1,5 @@
-// BeatTogether: online multiplayer through community servers (GoldHEN plugin). Skeleton: loads into the game, starts
-// the IL2CPP bridge and reports whether CustomMaps is loaded. Never depends on FPFCMode.
+// BeatTogether: online multiplayer through community servers (GoldHEN plugin). Loads the config (config.h) and,
+// if it names a server, points the game's multiplayer at it (server.h). Never depends on FPFCMode.
 
 #include <stdint.h>
 #include <string.h>
@@ -8,8 +8,10 @@
 #include <orbis/libkernel.h>
 
 #include "bridge/il2cpp_bridge.h"
+#include "config.h"
 #include "custommaps.h"
 #include "log.h"
+#include "server.h"
 
 #define attr_public __attribute__((visibility("default")))
 // GoldHEN calls the plugin entry points with a misaligned stack; realign so -O2 SSE stores do not fault.
@@ -23,13 +25,21 @@ attr_public uint32_t g_pluginVersion = BT_VERSION;
 
 #define GAME_TITLE_ID "CUSA12878"
 
+static BtConfig g_config;
+static bool g_enabled;
+
 // Runs on the game's main thread right after il2cpp_init returns, before any managed code.
 static void on_runtime_ready(void)
 {
+    if (g_enabled && !server_install(&g_config))
+        LOG("server: not all hooks installed, see above");
 }
 
 static void *attr_entry main_thread(void *arg)
 {
+    g_enabled = config_load(&g_config) && g_config.api_url[0];
+    if (!g_enabled)
+        LOG("no community server set: the game's multiplayer is left alone");
     if (!bridge_start(120 * 1000, on_runtime_ready))
         LOG("IL2CPP bridge unavailable: staying idle");
     else if (!bridge_wait_ready(120 * 1000))

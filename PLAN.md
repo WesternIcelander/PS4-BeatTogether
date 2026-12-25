@@ -9,9 +9,9 @@ Online multiplayer on PS4 through a community (BeatTogether) server, as the PC m
 | Part | Status |
 |---|---|
 | Repository | ✅ Submodules (bridge, CustomMaps), CLAUDE.md, PS4 lock hook, plugin skeleton that builds |
-| Recon | ✅ From source and the dump (below); nothing run on the console yet |
+| Recon | ✅ From source and the dump (below) |
 | Plan | ✅ Order agreed with Siggi (2026-12-25) |
-| Step 1: lobby on our own server | ⬜ Started |
+| Step 1: lobby on our own server | ✅ On the console: create a lobby, start a built-in song, fail it, results, back to the lobby, leave, open Online again. One player only |
 
 ## Steps
 
@@ -35,6 +35,25 @@ Order agreed with Siggi (2026-12-25):
   Steam tokens from a PC. No answer yet: don't build the Steam login or connect to the public server before it.
 - 2026-12-25: Without the Steam login, the player has a persistent ID kept in the config file (made up once, not the
   PSN account id). The player name comes from the same file (proposed, Siggi hasn't objected).
+
+## Step 1: how it works (tested on the console 2026-12-25)
+
+- Config: `/data/beatsaber/beattogether.json` (`src/config.h`), made with a random `playerId` if missing. Empty `apiUrl`: no
+  hooks at all. Hooks: `src/server.c`.
+- Test server: `tools/server/run.sh <LAN address of the PC>` (Docker, UnifiedServer 1.1.0, logins not checked). Stop it
+  after testing: `docker stop bt-server`.
+- **Server settings go in at `MainSystemInit.InstallBindings`.** `Init`, which Quest hooks, is inlined on PS4 and never
+  called. The game runs it twice during startup.
+- **The PSN check does more than check:** `CheckPsMultiplayerAvailabilityAsync` also provides the flow's first view and
+  waits for the transition. Returning a finished task without that crashes in `PresentFlowCoordinator` (null
+  `_providedMainViewController`). The hook provides the view and returns `_transitionFinishedTaskSource`'s task.
+- This IL2CPP build has no null checks: a null reference is a SIGSEGV, not an exception.
+- **The game's own startup crash** (seen once in 5 launches): thread `Sony Np`, `Sony.NP.Main.CallOnAsyncEvent` with no
+  subscriber. `PS4NpAsyncRequestScheduler` subscribes in `Initialize` and leaves in `Dispose`; a PSN state notification in
+  between crashes. From the code, not reproduced without the plugin. Relaunch.
+- Not tested: a second player, joining by code, Quick Play, finishing a song.
+- Open: vanilla multiplayer submits scores of finished built-in songs to the PSN leaderboards (from the PC source). Should
+  that be blocked on community servers?
 
 ## Recon findings (2026-12-25)
 
