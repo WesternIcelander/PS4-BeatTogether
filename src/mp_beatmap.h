@@ -24,5 +24,10 @@ bool mp_beatmap_read(const uint8_t *data, size_t len, MpBeatmap *out);
 // Writes the queue entry for the game's reliable queue (length, message types, name, content). Returns its size, or 0
 // if it doesn't fit.
 size_t mp_beatmap_write(const MpBeatmap *map, uint8_t *out, size_t cap);
+// Fills the tail from the song's Info.dat (v2 to v4): the difficulties of map->characteristic and the mods each requires.
+// False if it can't be read or fits badly; the tail is empty then.
+bool mp_beatmap_details(MpBeatmap *map, const char *info, size_t len);
+// Whether the tail lists a difficulty. BeatTogether's server ignores a suggestion whose packet doesn't list its own.
+bool mp_beatmap_lists(const MpBeatmap *map, uint32_t difficulty);
 // Whether a difficulty is known to require this mod.
 bool mp_beatmap_requires(const MpBeatmap *map, uint32_t difficulty, const char *mod);

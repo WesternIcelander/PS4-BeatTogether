@@ -69,6 +69,24 @@ int main(void)
     const size_t bare = mp_beatmap_write(&a, out, sizeof(out));
     assert(bare && !out[bare - 1] && !out[bare - 2] && !out[bare - 3]);
 
+    // The tail from Info.dat, v2 and v4: only this characteristic's difficulties, with their required mods.
+    static const char v2[] = "{\"_difficultyBeatmapSets\":[{\"_beatmapCharacteristicName\":\"Lawless\",\"_difficultyBeatmaps\":["
+        "{\"_difficulty\":\"Easy\"}]},{\"_beatmapCharacteristicName\":\"Standard\",\"_difficultyBeatmaps\":["
+        "{\"_difficulty\":\"Hard\"},{\"_difficulty\":\"ExpertPlus\",\"_customData\":{\"_requirements\":[\"Chroma\","
+        "\"Noodle Extensions\"]}}]}]}";
+    static const char v4[] = "{\"version\":\"4.0.0\",\"difficultyBeatmaps\":[{\"characteristic\":\"Standard\",\"difficulty\":"
+        "\"Expert\",\"customData\":{\"requirements\":[\"Chroma\"]}},{\"characteristic\":\"OneSaber\",\"difficulty\":\"Easy\"}]}";
+    assert(mp_beatmap_details(&a, v2, strlen(v2)) && a.tail[0] == 2);
+    assert(mp_beatmap_lists(&a, 2) && mp_beatmap_lists(&a, 4) && !mp_beatmap_lists(&a, 0) && !mp_beatmap_lists(&a, 3));
+    assert(mp_beatmap_requires(&a, 4, "Noodle Extensions") && !mp_beatmap_requires(&a, 2, "Chroma"));
+    const size_t own = mp_beatmap_write(&a, out, sizeof(out));
+    assert(own && mp_beatmap_read(out + 4, own - 4, &b) && b.tail_len == a.tail_len && !memcmp(a.tail, b.tail, a.tail_len));
+    assert(mp_beatmap_details(&a, v4, strlen(v4)) && a.tail[0] == 1 && mp_beatmap_requires(&a, 3, "Chroma"));
+    assert(!mp_beatmap_lists(&a, 0));
+    strcpy(a.characteristic, "NoArrows");
+    assert(!mp_beatmap_details(&a, v2, strlen(v2)) && !a.tail_len && !mp_beatmap_lists(&a, 4));
+    assert(!mp_beatmap_details(&a, "{", 1) && !mp_beatmap_details(&a, "[]", 2) && !a.tail_len);
+
     // Cut off anywhere before the end of the difficulty: refused. An unmapped page follows the data, so reading past
     // the end crashes the test.
     uint8_t *pages = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

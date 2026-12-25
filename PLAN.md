@@ -14,7 +14,7 @@ Online multiplayer on PS4 through a community (BeatTogether) server, as the PC m
 | Step 1: lobby on our own server | ✅ On the console: create a lobby, start a built-in song, fail it, results, back to the lobby, leave, open Online again. One player only |
 | Step 2: Steam login | ✅ Our own server with login checks on, and the public BeatTogether server: the PS4 created a lobby there and left (one player) |
 | Step 3: custom songs everyone has | ✅ On our own server, one player: play a custom song, an unplayable one is refused. With a PC (1.40.8) in the lobby: both played a custom song (2026-12-25) |
-| Step 4a: song info | ✅ On our own server with a PC: names of missing songs shown, our picks announced |
+| Step 4a: song info | ✅ On our own server with a PC: names of missing songs shown. Songs picked on the PS4 are selected since 2026-12-26 (found by Cinema; checked alone in a lobby up to Start) |
 | Step 4b: automatic downloads | ✅ On our own server with a PC as host: the picked song was downloaded and reported as ready in 3.3 s. Not played yet; failures not tested |
 
 ## Steps
@@ -147,8 +147,10 @@ decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code
   asks for it. For another player's song we pass on what that player said about it (not tested on the console).
 - For a level it doesn't know, the game leaves the previous song in the "next level" display (found by Siggi with a PC
   in the lobby). `LevelBar.Setup(BeatmapKey)` is inlined, so `BeatmapSelectionView.SetBeatmap` is hooked.
-- Missing: covers of songs this console doesn't have (default cover), and the required mods of our own picks (sent as
-  none).
+- **The server ignores a suggestion whose packet doesn't list its difficulty** (`LobbyManager.PlayerMapCheck`), and we sent
+  empty lists, so a custom song picked on the PS4 never got `SetSelectedBeatmap` and Start stayed off. The lists now come
+  from the song's `Info.dat`. If the difficulty isn't known, no packet is sent: the server accepts that.
+- Missing: covers of songs this console doesn't have (default cover).
 
 ## Step 4b: automatic downloads (`src/download.c`)
 

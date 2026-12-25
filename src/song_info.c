@@ -4,8 +4,11 @@
 #include <string.h>
 #include <strings.h>
 
+#include <orbis/libkernel.h>
+
 #include "bridge/hook.h"
 #include "bridge/il2cpp_bridge.h"
+#include "custommaps.h"
 #include "log.h"
 #include "mp_beatmap.h"
 #include "server.h"
@@ -230,6 +233,27 @@ static void utf8(Il2CppString *text, char *out, size_t cap)
         bridge_string_utf8(text, out, cap);
 }
 
+// The difficulties and required mods of a song on this console, from its Info.dat.
+static bool own_details(MpBeatmap *map, const char *level_id)
+{
+    static char path[640], text[256 * 1024];
+    custommaps_level_folder_fn folder = (custommaps_level_folder_fn)custommaps_find("custommaps_level_folder");
+    if (!folder || folder(level_id, path, sizeof(path) - 16) != 0)
+        return false;
+    const size_t end = strlen(path);
+    strcpy(path + end, "/Info.dat");
+    int fd = sceKernelOpen(path, 0, 0);
+    if (fd < 0) {
+        strcpy(path + end, "/info.dat");
+        fd = sceKernelOpen(path, 0, 0);
+    }
+    if (fd < 0)
+        return false;
+    const ssize_t n = sceKernelRead(fd, text, sizeof(text));
+    sceKernelClose(fd);
+    return n > 0 && n < (ssize_t)sizeof(text) && mp_beatmap_details(map, text, (size_t)n);
+}
+
 void song_info_send(void *players_model, const char *level_id, const char *characteristic, int difficulty)
 {
     static MpBeatmap map;
@@ -264,6 +288,11 @@ void song_info_send(void *players_model, const char *level_id, const char *chara
     snprintf(map.hash, sizeof(map.hash), "%s", hash);
     snprintf(map.characteristic, sizeof(map.characteristic), "%s", characteristic);
     map.difficulty = (uint32_t)difficulty;
+    // The server ignores a suggestion whose packet doesn't list its difficulty, but accepts one without a packet.
+    if ((level && !own_details(&map, level_id)) || !mp_beatmap_lists(&map, map.difficulty)) {
+        LOG("song info: %s: difficulties unknown, nothing sent", level_id);
+        return;
+    }
 
     // An empty queue starts with the sender (us), the receiver (everyone) and no options, as the game's Send does.
     size_t start = 0;

@@ -3,6 +3,8 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "json.h"
+
 #define PACKET_NAME "MpBeatmapPacket"
 #define TYPE_SESSION 7           // ConnectedPlayerManager.InternalMessageType.MultiplayerSession
 #define TYPE_MULTIPLAYER_CORE 100 // MultiplayerSessionManager.MessageType, MultiplayerCore's own
@@ -145,7 +147,64 @@ size_t mp_beatmap_write(const MpBeatmap *map, uint8_t *out, size_t cap)
     return head + w.pos;
 }
 
-bool mp_beatmap_requires(const MpBeatmap *map, uint32_t difficulty, const char *mod)
+static bool text_is(const JsonNode *object, const char *key, const char *value)
+{
+    const char *text = json_get_str(object, key);
+    return text && strcmp(text, value) == 0;
+}
+
+// One difficulty of Info.dat: its number, then the count and names of its required mods.
+static bool put_difficulty(Writer *w, const JsonNode *entry, const char *name_key, const char *custom, const char *required)
+{
+    static const char *const names[] = {"Easy", "Normal", "Hard", "Expert", "ExpertPlus"};
+    uint8_t which = 0, count = 0;
+    while (which < 5 && !text_is(entry, name_key, names[which]))
+        which++;
+    if (which == 5)
+        return false;
+    put(w, &which, 1);
+    const size_t count_at = w->pos;
+    put(w, &count, 1);
+    const JsonNode *list = json_get(json_get(entry, custom), required);
+    for (const JsonNode *mod = list && list->type == JSON_ARRAY ? list->child : NULL; mod && count < 255; mod = mod->next)
+        if (mod->type == JSON_STRING) {
+            put_text(w, mod->str);
+            count++;
+        }
+    if (w->ok)
+        w->data[count_at] = count;
+    return true;
+}
+
+bool mp_beatmap_details(MpBeatmap *map, const char *info, size_t len)
+{
+    Json json;
+    memset(&json, 0, sizeof(json));
+    const JsonNode *root = json_parse(&json, info, len);
+    Writer w = {map->tail, sizeof(map->tail), 0, true};
+    uint8_t count = 0;
+    put(&w, &count, 1);
+    const JsonNode *list = json_get(root, "difficultyBeatmaps"); // v4
+    for (const JsonNode *d = list && list->type == JSON_ARRAY ? list->child : NULL; d; d = d->next)
+        if (text_is(d, "characteristic", map->characteristic))
+            count += put_difficulty(&w, d, "difficulty", "customData", "requirements");
+    list = json_get(root, "_difficultyBeatmapSets"); // v2, v3
+    for (const JsonNode *set = list && list->type == JSON_ARRAY ? list->child : NULL; set; set = set->next) {
+        const JsonNode *maps = json_get(set, "_difficultyBeatmaps");
+        if (text_is(set, "_beatmapCharacteristicName", map->characteristic))
+            for (const JsonNode *d = maps && maps->type == JSON_ARRAY ? maps->child : NULL; d; d = d->next)
+                count += put_difficulty(&w, d, "_difficulty", "_customData", "_requirements");
+    }
+    const uint8_t no_extras[2] = {0, 0}; // contributors, colors
+    put(&w, no_extras, 2);
+    json_free(&json);
+    map->tail[0] = count;
+    map->tail_len = w.ok && count ? w.pos : 0;
+    return map->tail_len != 0;
+}
+
+// Looks for a difficulty, and in it for a mod unless that is NULL.
+static bool find(const MpBeatmap *map, uint32_t difficulty, const char *mod)
 {
     // Difficulties (1 byte count), each: difficulty, count (1 byte each), names.
     Reader r = {map->tail, map->tail_len, 0, true};
@@ -153,14 +212,20 @@ bool mp_beatmap_requires(const MpBeatmap *map, uint32_t difficulty, const char *
     for (int i = 0; i < difficulties && r.len - r.pos >= 2; i++) {
         const uint8_t which = r.data[r.pos++];
         const int names = r.data[r.pos++];
+        if (which == difficulty && !mod)
+            return true;
         for (int j = 0; j < names; j++) {
             char name[64];
             read_text(&r, name, sizeof(name));
             if (!r.ok)
                 return false;
-            if (which == difficulty && strcmp(name, mod) == 0)
+            if (which == difficulty && mod && strcmp(name, mod) == 0)
                 return true;
         }
     }
     return false;
 }
+
+bool mp_beatmap_lists(const MpBeatmap *map, uint32_t difficulty) { return find(map, difficulty, NULL); }
+
+bool mp_beatmap_requires(const MpBeatmap *map, uint32_t difficulty, const char *mod) { return find(map, difficulty, mod); }
