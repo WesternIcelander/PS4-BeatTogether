@@ -35,6 +35,9 @@ static const Il2CppType *(*method_get_return_type)(const MethodInfo *);
 
 static bool g_applied; // the community server is in the game's network settings
 
+static void (*orig_np_event)(void *, const MethodInfo *);
+static void (*orig_level_finished)(void *, void *, void *, const MethodInfo *);
+static void (*orig_add_score)(void *, void *, const MethodInfo *);
 static void (*orig_install_bindings)(void *, void *, bool, const MethodInfo *);
 static void (*orig_set_model_type)(void *, int32_t, const MethodInfo *);
 static void (*orig_ignorance_start)(void *, const MethodInfo *);
@@ -132,6 +135,44 @@ static Il2CppObject *hook_check_ps(void *self, void *cancellation, const MethodI
     return *(Il2CppObject **)(source + 0x10);
 }
 
+// Sony.NP.Main.CallOnAsyncEvent raises OnAsyncEvent without checking for listeners. While the game rebuilds its main
+// system during startup it has none, and a PSN notification arriving then crashed 2 of 6 launches. Runs on the thread
+// "Sony Np".
+static void hook_np_event(void *event, const MethodInfo *mi)
+{
+    static Il2CppClass *klass;
+    if (!klass)
+        klass = bridge_find_class(NULL, "Sony.NP", "Main");
+    Il2CppObject *listeners = NULL;
+    if (klass && bridge_static_field(klass, "OnAsyncEvent", &listeners) && !listeners) {
+        LOG("server: PSN notification with no listener dropped");
+        return;
+    }
+    orig_np_event(event, mi);
+}
+
+// Scores from community servers stay off the PSN leaderboards (Siggi, 2026-12-25). Dropped only where they enter the
+// game's PSN upload queue: everything before that (ProcessScore, PlatformLeaderboardsModel.UploadScore) runs as usual,
+// so other plugins can hook it to submit scores to their own service. Solo scores aren't affected.
+static bool g_online_result; // inside the handler of a finished online level (main thread)
+
+static void hook_level_finished(void *self, void *setup_data, void *results, const MethodInfo *mi)
+{
+    LOG("server: online level finished%s", g_applied ? ", its score stays off PSN" : "");
+    g_online_result = g_applied;
+    orig_level_finished(self, setup_data, results, mi);
+    g_online_result = false;
+}
+
+static void hook_add_score(void *self, void *score_data, const MethodInfo *mi)
+{
+    if (g_online_result) {
+        LOG("server: score not queued for PSN");
+        return;
+    }
+    orig_add_score(self, score_data, mi);
+}
+
 // SonyHandleTransitionDidFinish checks PSN again once the menu shows, and closes multiplayer without it. The async
 // method simply never gets anywhere.
 static void hook_sony_transition(void *state_machine, const MethodInfo *mi)
@@ -210,6 +251,9 @@ bool server_install(const BtConfig *config)
     }
     method_get_return_type = (const Il2CppType *(*)(const MethodInfo *))symbol;
 
+    // Optional: only guards against a crash.
+    hook_named("Main", "Sony.NP", "CallOnAsyncEvent", 1, (void *)hook_np_event, (void **)&orig_np_event);
+
     // The login hooks go first and the server settings last: if one is missing, the game never talks to the
     // community server with a PSN identity.
     return hook_install("InitAuthenticationTokenProvider", il2cpp_module.base + RVA_INIT_TOKEN_PROVIDER,
@@ -225,6 +269,10 @@ bool server_install(const BtConfig *config)
                       (void **)&orig_ignorance_start) &&
            hook_named("UnifiedNetworkPlayerModel", "", "SetActiveNetworkPlayerModelType", 1,
                       (void *)hook_set_model_type, (void **)&orig_set_model_type) &&
+           hook_named("GameServerLobbyFlowCoordinator", "", "HandleLobbyGameStateControllerLevelFinished", 2,
+                      (void *)hook_level_finished, (void **)&orig_level_finished) &&
+           hook_named("LeaderboardScoreUploader", "", "AddScore", 1, (void *)hook_add_score,
+                      (void **)&orig_add_score) &&
            hook_named("MainSystemInit", "", "InstallBindings", 2, (void *)hook_install_bindings,
                       (void **)&orig_install_bindings);
 }

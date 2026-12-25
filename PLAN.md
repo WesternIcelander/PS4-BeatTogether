@@ -35,6 +35,8 @@ Order agreed with Siggi (2026-12-25):
   Steam tokens from a PC. No answer yet: don't build the Steam login or connect to the public server before it.
 - 2026-12-25: Without the Steam login, the player has a persistent ID kept in the config file (made up once, not the
   PSN account id). The player name comes from the same file (proposed, Siggi hasn't objected).
+- 2026-12-25: Scores from community servers aren't submitted to PSN. Don't prevent other plugins from submitting scores
+  to their own service (none exist yet).
 
 ## Step 1: how it works (tested on the console 2026-12-25)
 
@@ -48,12 +50,14 @@ Order agreed with Siggi (2026-12-25):
   waits for the transition. Returning a finished task without that crashes in `PresentFlowCoordinator` (null
   `_providedMainViewController`). The hook provides the view and returns `_transitionFinishedTaskSource`'s task.
 - This IL2CPP build has no null checks: a null reference is a SIGSEGV, not an exception.
-- **The game's own startup crash** (seen once in 5 launches): thread `Sony Np`, `Sony.NP.Main.CallOnAsyncEvent` with no
-  subscriber. `PS4NpAsyncRequestScheduler` subscribes in `Initialize` and leaves in `Dispose`; a PSN state notification in
-  between crashes. From the code, not reproduced without the plugin. Relaunch.
+- **Startup crash on the thread `Sony Np`** (2 of 6 launches with the plugin, before the guard):
+  `Sony.NP.Main.CallOnAsyncEvent` with no subscriber. `PS4NpAsyncRequestScheduler` subscribes in `Initialize` and leaves in
+  `Dispose`; a PSN state notification in between crashes. The plugin now drops such a notification (seen working once).
+  Unknown whether it also happens without the plugin or whether the plugin shifts the timing.
+- **Scores:** `HandleLobbyGameStateControllerLevelFinished` marks an online result; `LeaderboardScoreUploader.AddScore` drops
+  the score while it runs. Tested: the first hook runs and the results show after a failed level. Not tested: the drop
+  itself, which only happens for a cleared level.
 - Not tested: a second player, joining by code, Quick Play, finishing a song.
-- Open: vanilla multiplayer submits scores of finished built-in songs to the PSN leaderboards (from the PC source). Should
-  that be blocked on community servers?
 
 ## Recon findings (2026-12-25)
 

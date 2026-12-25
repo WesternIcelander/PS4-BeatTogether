@@ -7,29 +7,24 @@ this repo on 2026-12-25.
 
 ## Start here
 
-- **`PLAN.md` has no plan yet.** Read the background below, do the recon it lists, then agree a plan with Siggi
-  before building. Write his decisions into `PLAN.md`.
-- **The skeleton builds and loads:** `src/main.c` starts the IL2CPP bridge and reports CustomMaps' API version;
-  `src/log.c` writes `/data/beatsaber/beattogether.log` (read it over FTP). Build: `docker/build.sh SHARED=../Shared`
-  → `bin/beattogether.prx`. It hasn't been run on the console yet.
+- **`PLAN.md`** has the steps, their status, Siggi's decisions and the findings. Write new decisions there.
+- **Code:** `src/config.*` (the config `/data/beatsaber/beattogether.json`), `src/server.c` (all hooks; installed only when
+  the config names a server), `src/main.c` (starts the IL2CPP bridge), `src/log.c` (`/data/beatsaber/beattogether.log`,
+  read it over FTP).
+- **Build and test:** `docker/build.sh SHARED=../Shared` → `bin/beattogether.prx`; host test `tests/host/run.sh`; own server
+  `tools/server/run.sh <LAN address of the PC>` (stop it after testing: `docker stop bt-server`).
 
-## Background (checked 2026-12-25, not tested)
+## Background
 
-- **The game's server settings:** `INetworkConfig` has `masterServerEndPoint` (DnsEndPoint), `multiplayerStatusUrl`,
-  `quickPlaySetupUrl`, `graphUrl`. The PS4 game has both `NetworkConfigSO` (the official settings) and
-  `CustomNetworkConfig` (line ~79160 of il2cpp.cs: `_multiplayerStatusUrl` 0x38, `_quickPlaySetupUrl` 0x40,
-  `_graphUrl` 0x48, `_graphAppId` 0x50, `_forceGameLift` 0x58, `_serviceEnvironment` 0x5C), the class PC BeatTogether
-  uses to point the game at its server. Connections go through `GameLiftConnectionManager`.
-- **Open questions** for the recon:
-  - **Login:** on PS4 the game signs in through PSN (`PS4PlatformUserModel`, `PlatformAuthenticationTokenProvider`).
-    What does it send to the server, and does a BeatTogether server accept a PS4 platform?
-  - **Protocol version:** the PS4 game is 1.x of late 2024/2025 (Unity 2022.3.33f1, ~PC 1.40). Which BeatTogether
-    server versions speak its protocol? Is there a public server for it?
-  - **Custom levels:** do other players need the same map, and how does the game identify a custom level in a lobby
-    (`custom_level_<HASH>`; CustomMaps can map an id to its folder with `custommaps_level_folder`)?
-  - The PC mod's source (github.com/BeatTogether) isn't in `../Analysis`.
+- **The game's server settings** are in `NetworkConfigSO`: `_maxPartySize` 0x18, `_multiplayerStatusUrl` 0x38,
+  `_quickPlaySetupUrl` 0x40, `_graphUrl` 0x48, `_graphAppId` 0x50, `_forceGameLift` 0x58, `_serviceEnvironment` 0x5C.
+  Connections go through `GameLiftConnectionManager`.
+- **IL2CPP here has no null checks:** a null reference crashes the game instead of throwing.
 - **Never let it touch official PSN features.** Nothing in this mod may upload scores or data to PSN or to Beat Games'
   official servers on behalf of custom content.
+- **Scores from community servers never go to PSN**, built-in songs included (Siggi, 2026-12-25). Don't get in the way of
+  other plugins that submit scores to their own service: let the game's score handling run, and drop the score only
+  where it enters the PSN upload queue.
 
 ## Where things are
 
