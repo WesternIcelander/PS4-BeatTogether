@@ -12,7 +12,7 @@ Online multiplayer on PS4 through a community (BeatTogether) server, as the PC m
 | Recon | ✅ From source and the dump (below) |
 | Plan | ✅ Order agreed with Siggi (2026-12-25) |
 | Step 1: lobby on our own server | ✅ On the console: create a lobby, start a built-in song, fail it, results, back to the lobby, leave, open Online again. One player only |
-| Step 2: Steam login | ✅ On our own server, login checks on: the PS4's ticket passes BeatSaver's check. Part 4 (public server) next |
+| Step 2: Steam login | ✅ Our own server with login checks on, and the public BeatTogether server: the PS4 created a lobby there and left (one player) |
 | Step 3: custom songs everyone has | ✅ On our own server, one player: play a custom song, an unplayable one is refused |
 
 ## Steps
@@ -113,6 +113,10 @@ decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code
   one is rejected. The server checks only platforms in `AuthedClients` (empty by default).
 - On the console (2026-12-25): login with checks off and on, a second login in the same session gets a new ticket. With the
   tool unreachable, the game shows its connection error after 12 s.
+- Public server (2026-12-25): `http://master.beattogether.systems:8989`, status `http://master.beattogether.systems/status`
+  (port 80, so `statusUrl` must be set). The PS4 created a lobby there and left.
+- The test console's DNS refuses every lookup (`sceNetResolverStartNtoa`: 0x8041013d), so the public server was reached by its
+  numeric address (198.98.51.139 on that day). With names the game shows "Multiplayer Unavailable (MUR-1)".
 - Windows asks once whether `steam-login.exe` may be reached from the network. If that was refused or closed,
   `tools/steam-login/allow-firewall.ps1` fixes it.
 
