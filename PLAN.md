@@ -4,7 +4,7 @@
 
 Online multiplayer on PS4 through a community (BeatTogether) server, as the PC mod BeatTogether does.
 
-## Status (2026-12-25)
+## Status (2026-12-26)
 
 | Part | Status |
 |---|---|
@@ -16,6 +16,7 @@ Online multiplayer on PS4 through a community (BeatTogether) server, as the PC m
 | Step 3: custom songs everyone has | ✅ On our own server, one player: play a custom song, an unplayable one is refused. With a PC (1.40.8) in the lobby: both played a custom song (2026-12-25) |
 | Step 4a: song info | ✅ On our own server with a PC: names of missing songs shown. Songs picked on the PS4 are selected since 2026-12-26 (found by Cinema; checked alone in a lobby up to Start) |
 | Step 4b: automatic downloads | ✅ On our own server with a PC as host: the picked song was downloaded and reported as ready in 3.3 s. Not played yet; failures not tested |
+| Step 5a: server picker | ✅ On the console: our own server and the public one, both directions, with the right login for each; the choice survives a restart |
 
 ## Steps
 
@@ -36,7 +37,9 @@ Order agreed with Siggi (2026-12-25):
 4. **Songs not everyone has:**
    1. Song info packets (MultiplayerCore's packets, message type 100).
    2. Automatic downloads (BeatSaverDownloader's API); a song that can't be downloaded or played is only watched.
-5. **Lobbies over 5 players, server picker UI.**
+5. **Server picker UI, lobbies over 5 players.**
+   1. Server picker: done (2026-12-26).
+   2. Lobbies over 5 players: open.
 6. **`https://` community servers on old firmware** (Siggi, 2026-12-25: PS4 5.05 lacks the Let's Encrypt roots;
    BeatSaverDownloader bundles its own). That trick covers only its own `sceHttp` connection. The game's server requests use
    .NET `HttpClient` with Unity's TLS (`Mono.Unity.UnityTlsProvider.ValidateCertificate`), so the roots would have to be
@@ -62,8 +65,8 @@ Order agreed with Siggi (2026-12-25):
 
 ## Step 1: how it works (tested on the console 2026-12-25)
 
-- Config: `/data/beatsaber/beattogether.json` (`src/config.h`), made with a random `playerId` if missing. Empty `apiUrl`: no
-  hooks at all. Hooks: `src/server.c`.
+- Config: `/data/beatsaber/beattogether.json` (`src/config.h`), made with a random `playerId` if missing. No selected
+  server: no hooks at all. Hooks: `src/server.c`.
 - Test server: `tools/server/run.sh <LAN address of the PC>` (Docker, UnifiedServer 1.1.0, logins not checked). Stop it
   after testing: `docker stop bt-server`.
 - **Server settings go in at `MainSystemInit.InstallBindings`.** `Init`, which Quest hooks, is inlined on PS4 and never
@@ -162,3 +165,20 @@ decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code
   sends "ok" unasked. The server accepts that at any time and updates the Start button.
 - The song display shows the progress or why there is no download behind the artist, then the real cover.
 - A difficulty that others say requires Noodle or Mapping Extensions isn't downloaded.
+
+## Step 5a: server picker (`src/server_menu.c`)
+
+- The config has a list `servers` (up to 8) and `selected` (`src/config.h`). A file with a single server still works and is
+  rewritten as a list when the config is next saved. `steamLogin` is per server, so our own server can use the PS4
+  player while the public one uses the Steam account.
+- The Online menu's "Game Browser" button becomes "Server: <name>" when the config has another usable server. Pressing it
+  goes to the next usable one and saves that. When a server is unavailable the menu doesn't open, so the game's error
+  dialog gets a second button, "Use <name>".
+- A change sets `NetworkConfigSO`, drops the cached status and quick play answers (`_request`, 0x20 in both models) and the
+  cached login (`_authenticationTokenProviderTask`, 0xB0 in `GameLiftNetworkPlayerModel`), then reopens the menu like the PC
+  mod does: `DidDeactivate`, `DidActivate`, `ReplaceTopViewController` with the "joining" view.
+- Tested on the console (2026-12-26): the game doesn't show the Game Browser button itself, and the label has room. Public
+  server: lobby created with a new Steam ticket; back on our own: lobby created without one. With our server stopped the
+  dialog offered "Use BeatTogether", which worked.
+- A server that doesn't answer at all (the PC drops the connection) keeps "Checking Server Status" up for about a minute
+  before the dialog comes. That is the game's own timeout. Not tested: "Cancel" during that time.

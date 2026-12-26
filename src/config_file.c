@@ -11,9 +11,9 @@
 #define TEMP_PATH CONFIG_PATH ".tmp"
 #define ENOENT_RC ((int)0x80020002)
 
-static char g_text[8192];
+static char g_text[32768];
 
-static bool write_file(const BtConfig *c)
+bool config_save(const BtConfig *c)
 {
     size_t len = config_format(c, g_text, sizeof(g_text));
     int fd = len ? sceKernelOpen(TEMP_PATH, 0x0001 | 0x0200 | 0x0400, 0666) : -1; // write, create, truncate
@@ -36,7 +36,7 @@ static bool random_bytes(unsigned char *out, size_t len)
 
 bool config_load(BtConfig *c)
 {
-    char err[128] = "";
+    char err[160] = "";
     size_t len = 0;
     int fd = sceKernelOpen(CONFIG_PATH, 0, 0);
     if (fd >= 0) {
@@ -67,13 +67,13 @@ bool config_load(BtConfig *c)
             return false;
         }
         config_make_id(random, c->player_id);
-        if (!write_file(c)) {
+        if (!config_save(c)) {
             LOG("config: can't save the new player id: staying off");
             return false;
         }
         LOG("config: made a new player id and saved %s", CONFIG_PATH);
     }
-    if (!config_finish(c, err, sizeof(err))) {
+    if (!config_select(c, c->selected, err, sizeof(err))) {
         LOG("config: %s: staying off", err);
         return false;
     }

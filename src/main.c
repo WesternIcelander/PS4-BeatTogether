@@ -13,6 +13,7 @@
 #include "download.h"
 #include "log.h"
 #include "server.h"
+#include "server_menu.h"
 #include "song_info.h"
 #include "songs.h"
 
@@ -36,9 +37,13 @@ static void on_runtime_ready(void)
 {
     if (!g_enabled)
         return;
-    if (!server_install(&g_config))
+    if (!server_install(&g_config)) {
         LOG("server: not all hooks installed, see above");
-    else if (!songs_install())
+        return;
+    }
+    if (!server_menu_install())
+        LOG("server menu: not all hooks installed: the server can only be changed in the config file");
+    if (!songs_install())
         LOG("songs: not all hooks installed: no custom songs in lobbies");
     else if (!song_info_install())
         LOG("song info: not all hooks installed: missing songs may have no name in lobbies");

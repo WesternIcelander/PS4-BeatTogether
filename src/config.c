@@ -22,11 +22,69 @@ static bool get_str(const JsonNode *root, const char *key, char *out, size_t cap
     return true;
 }
 
+static bool get_server(const JsonNode *node, BtServer *s, char *err, size_t errcap)
+{
+    s->max_players = DEFAULT_MAX_PLAYERS;
+    const JsonNode *max = json_get(node, "maxPlayers"), *steam = json_get(node, "steamLogin");
+    if (max && max->type == JSON_NUMBER && max->num >= 2 && max->num <= 126)
+        s->max_players = (int)max->num;
+    s->steam_login = steam && steam->type == JSON_BOOL && steam->num != 0;
+    return get_str(node, "name", s->name, sizeof(s->name), err, errcap) &&
+           get_str(node, "apiUrl", s->api_url, sizeof(s->api_url), err, errcap) &&
+           get_str(node, "statusUrl", s->status_url, sizeof(s->status_url), err, errcap);
+}
+
+static bool get_servers(BtConfig *c, const JsonNode *root, char *err, size_t errcap)
+{
+    const JsonNode *list = json_get(root, "servers");
+    if (!list) {
+        BtServer *s = &c->servers[0];
+        if (!get_server(root, s, err, errcap))
+            return false;
+        if (s->api_url[0]) {
+            strcpy(s->name, "Server");
+            s->steam_login = c->steam_url[0] != 0;
+            c->server_count = 1;
+            c->selected = 0;
+        }
+        return true;
+    }
+    if (list->type != JSON_ARRAY) {
+        snprintf(err, errcap, "servers is not a list");
+        return false;
+    }
+    char selected[sizeof(c->servers[0].name)] = "";
+    if (!get_str(root, "selected", selected, sizeof(selected), err, errcap))
+        return false;
+    for (const JsonNode *node = list->child; node; node = node->next) {
+        if (c->server_count == SERVERS_MAX) {
+            snprintf(err, errcap, "more than %d servers", SERVERS_MAX);
+            return false;
+        }
+        BtServer *s = &c->servers[c->server_count];
+        if (node->type != JSON_OBJECT || !get_server(node, s, err, errcap) || !s->name[0]) {
+            if (!err[0])
+                snprintf(err, errcap, "server %d has no name", c->server_count + 1);
+            return false;
+        }
+        if (selected[0] && c->selected < 0 && strcmp(s->name, selected) == 0)
+            c->selected = c->server_count;
+        c->server_count++;
+    }
+    if (selected[0] && c->selected < 0) {
+        snprintf(err, errcap, "the selected server \"%s\" is not in the list", selected);
+        return false;
+    }
+    return true;
+}
+
 bool config_parse(BtConfig *c, const char *text, size_t len, char *err, size_t errcap)
 {
     memset(c, 0, sizeof(*c));
-    c->max_players = DEFAULT_MAX_PLAYERS;
+    c->selected = -1;
     strcpy(c->player_name, DEFAULT_NAME);
+    if (errcap)
+        err[0] = 0;
 
     Json json;
     memset(&json, 0, sizeof(json));
@@ -35,16 +93,12 @@ bool config_parse(BtConfig *c, const char *text, size_t len, char *err, size_t e
     if (!ok) {
         snprintf(err, errcap, "%s", json.error ? json.error : "not a JSON object");
     } else {
-        ok = get_str(root, "apiUrl", c->api_url, sizeof(c->api_url), err, errcap) &&
-             get_str(root, "statusUrl", c->status_url, sizeof(c->status_url), err, errcap) &&
-             get_str(root, "playerName", c->player_name, sizeof(c->player_name), err, errcap) &&
+        ok = get_str(root, "playerName", c->player_name, sizeof(c->player_name), err, errcap) &&
              get_str(root, "playerId", c->player_id, sizeof(c->player_id), err, errcap) &&
              get_str(root, "steamToolUrl", c->steam_url, sizeof(c->steam_url), err, errcap) &&
              get_str(root, "steamToolKey", c->steam_key, sizeof(c->steam_key), err, errcap) &&
-             get_str(root, "steamId", c->steam_id, sizeof(c->steam_id), err, errcap);
-        const JsonNode *max = json_get(root, "maxPlayers");
-        if (max && max->type == JSON_NUMBER && max->num >= 2 && max->num <= 126)
-            c->max_players = (int)max->num;
+             get_str(root, "steamId", c->steam_id, sizeof(c->steam_id), err, errcap) &&
+             get_servers(c, root, err, errcap);
         if (!c->player_name[0]) // the server refuses players without a name
             strcpy(c->player_name, DEFAULT_NAME);
     }
@@ -85,41 +139,73 @@ static bool parse_tool_url(BtConfig *c)
     return true;
 }
 
-bool config_finish(BtConfig *c, char *err, size_t errcap)
+static bool use_server(BtConfig *c, const BtServer *s, char *err, size_t errcap)
 {
-    if (!c->api_url[0])
-        return true;
+    strcpy(c->api_url, s->api_url);
+    strcpy(c->status_url, s->status_url);
+    c->max_players = s->max_players;
+    c->steam_login = s->steam_login;
     trim_slash(c->api_url);
     trim_slash(c->status_url);
     if (!is_url(c->api_url)) {
-        snprintf(err, errcap, "apiUrl is not an http(s):// URL");
+        snprintf(err, errcap, "%s: apiUrl is not an http(s):// URL", s->name);
         return false;
     }
     if (!c->status_url[0]) {
         size_t n = strlen(c->api_url);
         if (n + sizeof("/status") > sizeof(c->status_url)) {
-            snprintf(err, errcap, "apiUrl is too long");
+            snprintf(err, errcap, "%s: apiUrl is too long", s->name);
             return false;
         }
         memcpy(c->status_url, c->api_url, n);
         strcpy(c->status_url + n, "/status");
     } else if (!is_url(c->status_url)) {
-        snprintf(err, errcap, "statusUrl is not an http(s):// URL");
+        snprintf(err, errcap, "%s: statusUrl is not an http(s):// URL", s->name);
         return false;
     }
     snprintf(c->quickplay_url, sizeof(c->quickplay_url), "%s/mp_override.json", c->status_url);
-    if (c->steam_url[0]) {
+    if (c->steam_login) {
         trim_slash(c->steam_url);
         const char *bad = !parse_tool_url(c) ? "steamToolUrl is not http://<address>:<port>"
                           : !only(c->steam_key, "0123456789abcdef", 32) ? "steamToolKey is not the tool's key"
                           : !only(c->steam_id, "0123456789", 17) ? "steamId is not a SteamID64"
                                                                   : NULL;
         if (bad) {
-            snprintf(err, errcap, "%s", bad);
+            snprintf(err, errcap, "%s needs the Steam login: %s", s->name, bad);
             return false;
         }
     }
     return true;
+}
+
+bool config_select(BtConfig *c, int index, char *err, size_t errcap)
+{
+    static BtConfig next; // one thread at a time: at start, later the main thread
+    next = *c;
+    next.selected = index >= 0 && index < c->server_count ? index : -1;
+    if (next.selected < 0) {
+        next.api_url[0] = next.status_url[0] = next.quickplay_url[0] = 0;
+        next.steam_login = false;
+    } else if (!use_server(&next, &c->servers[index], err, errcap)) {
+        return false;
+    }
+    *c = next;
+    return true;
+}
+
+int config_next(const BtConfig *c)
+{
+    static BtConfig trial;
+    char err[160];
+    for (int i = 1; i <= c->server_count; i++) {
+        const int index = (c->selected + i) % c->server_count;
+        if (index == c->selected)
+            break;
+        trial = *c;
+        if (config_select(&trial, index, err, sizeof(err)))
+            return index;
+    }
+    return -1;
 }
 
 static void put_escaped(char *out, size_t cap, const char *s)
@@ -142,21 +228,35 @@ static void put_escaped(char *out, size_t cap, const char *s)
 size_t config_format(const BtConfig *c, char *out, size_t cap)
 {
     // Every character can take 6 bytes (\u00XX).
-    static char api[256 * 6 + 8], status[256 * 6 + 8], name[64 * 6 + 8], id[64 * 6 + 8];
-    static char steam_url[64 * 6 + 8], steam_key[40 * 6 + 8], steam_id[24 * 6 + 8];
-    put_escaped(api, sizeof(api), c->api_url);
-    put_escaped(status, sizeof(status), c->status_url);
-    put_escaped(name, sizeof(name), c->player_name);
-    put_escaped(id, sizeof(id), c->player_id);
-    put_escaped(steam_url, sizeof(steam_url), c->steam_url);
-    put_escaped(steam_key, sizeof(steam_key), c->steam_key);
-    put_escaped(steam_id, sizeof(steam_id), c->steam_id);
-    int n = snprintf(out, cap,
-                     "{\n  \"apiUrl\": \"%s\",\n  \"statusUrl\": \"%s\",\n  \"maxPlayers\": %d,\n"
-                     "  \"playerName\": \"%s\",\n  \"playerId\": \"%s\",\n"
-                     "  \"steamToolUrl\": \"%s\",\n  \"steamToolKey\": \"%s\",\n  \"steamId\": \"%s\"\n}\n",
-                     api, status, c->max_players, name, id, steam_url, steam_key, steam_id);
-    return n > 0 && (size_t)n < cap ? (size_t)n : 0;
+    static char a[256 * 6 + 8], b[256 * 6 + 8], d[64 * 6 + 8];
+    size_t n = 0;
+#define ADD(...)                                                   \
+    do {                                                           \
+        const int added = snprintf(out + n, cap - n, __VA_ARGS__); \
+        if (added < 0 || (size_t)added >= cap - n)                 \
+            return 0;                                              \
+        n += (size_t)added;                                        \
+    } while (0)
+    put_escaped(d, sizeof(d), c->selected >= 0 ? c->servers[c->selected].name : "");
+    ADD("{\n  \"selected\": \"%s\",\n  \"servers\": [", d);
+    for (int i = 0; i < c->server_count; i++) {
+        const BtServer *s = &c->servers[i];
+        put_escaped(d, sizeof(d), s->name);
+        put_escaped(a, sizeof(a), s->api_url);
+        put_escaped(b, sizeof(b), s->status_url);
+        ADD("%s\n    {\n      \"name\": \"%s\",\n      \"apiUrl\": \"%s\",\n      \"statusUrl\": \"%s\",\n"
+            "      \"maxPlayers\": %d,\n      \"steamLogin\": %s\n    }",
+            i ? "," : "", d, a, b, s->max_players, s->steam_login ? "true" : "false");
+    }
+    put_escaped(a, sizeof(a), c->player_name);
+    put_escaped(b, sizeof(b), c->player_id);
+    ADD("%s],\n  \"playerName\": \"%s\",\n  \"playerId\": \"%s\",\n", c->server_count ? "\n  " : "", a, b);
+    put_escaped(a, sizeof(a), c->steam_url);
+    put_escaped(b, sizeof(b), c->steam_key);
+    put_escaped(d, sizeof(d), c->steam_id);
+    ADD("  \"steamToolUrl\": \"%s\",\n  \"steamToolKey\": \"%s\",\n  \"steamId\": \"%s\"\n}\n", a, b, d);
+#undef ADD
+    return n;
 }
 
 void config_make_id(const unsigned char random[16], char out[64])

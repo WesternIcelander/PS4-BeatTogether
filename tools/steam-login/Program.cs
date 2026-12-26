@@ -49,7 +49,7 @@ static int Run(string[] args)
     server.Start(4);
 
     Console.WriteLine("Steam login for BeatTogether on PS4 is running. Close this window to stop it.");
-    Console.WriteLine("Put these lines into /data/beatsaber/beattogether.json (keep the key to yourself):");
+    Console.WriteLine("Put these lines into /data/beatsaber/beattogether.json (keep the key to yourself), and set \"steamLogin\": true for the servers that need it:");
     Console.WriteLine();
     Console.WriteLine($"  \"steamToolUrl\": \"http://{listen}:{port}\",");
     Console.WriteLine($"  \"steamToolKey\": \"{Encoding.ASCII.GetString(key)}\",");

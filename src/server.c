@@ -32,7 +32,7 @@
 // What MultiplayerCore sends when a platform gives no token. The server refuses an empty one.
 #define DUMMY_TOKEN "77686f5f69735f72656d5f3f"
 
-static const BtConfig *g_config;
+static BtConfig *g_config;
 static const Il2CppType *(*method_get_return_type)(const MethodInfo *);
 
 static bool g_applied; // the community server is in the game's network settings
@@ -76,12 +76,11 @@ Il2CppObject *finished_task_int(const MethodInfo *method, int32_t result)
 
 bool server_applied(void) { return g_applied; }
 
-static void apply_settings(void *self)
+static bool apply_settings(uint8_t *network)
 {
-    uint8_t *network = *(uint8_t **)((uint8_t *)self + 0xF0); // _networkConfig (NetworkConfigSO)
-    if (!network) {
+    if (!network || strcmp(il2cpp.class_get_name(bridge_object_class(network)), "NetworkConfigSO") != 0) {
         LOG("server: no NetworkConfigSO");
-        return;
+        return false;
     }
     *(int32_t *)(network + 0x18) = g_config->max_players;                     // _maxPartySize
     set_ref(network, 0x38, il2cpp.string_new(g_config->status_url));    // _multiplayerStatusUrl
@@ -90,13 +89,46 @@ static void apply_settings(void *self)
     LOG("server: using %s (status %s, up to %d players)", g_config->api_url, g_config->status_url,
         g_config->max_players);
     g_applied = true;
+    return true;
+}
+
+const char *server_name(void)
+{
+    return g_applied && g_config->selected >= 0 ? g_config->servers[g_config->selected].name : NULL;
+}
+
+const char *server_next_name(void)
+{
+    const int next = g_applied ? config_next(g_config) : -1;
+    return next >= 0 ? g_config->servers[next].name : NULL;
+}
+
+bool server_use_next(void *network)
+{
+    static BtConfig previous;
+    char err[160] = "";
+    const int next = g_applied ? config_next(g_config) : -1;
+    if (next < 0)
+        return false;
+    previous = *g_config;
+    if (!config_select(g_config, next, err, sizeof(err))) {
+        LOG("server: %s", err);
+        return false;
+    }
+    if (!apply_settings(network)) {
+        *g_config = previous;
+        return false;
+    }
+    if (!config_save(g_config))
+        LOG("server: can't save the config: \"%s\" is used until the game closes", g_config->servers[next].name);
+    return true;
 }
 
 // MainSystemInit.InstallBindings hands the network settings to everything that uses them. (Init, which the Quest port
 // hooks, is inlined on PS4.)
 static void hook_install_bindings(void *self, void *container, bool running_from_tests, const MethodInfo *mi)
 {
-    apply_settings(self);
+    apply_settings(*(uint8_t **)((uint8_t *)self + 0xF0)); // _networkConfig
     orig_install_bindings(self, container, running_from_tests, mi);
 }
 
@@ -211,7 +243,7 @@ static Il2CppObject *hook_init_provider(void *self, const MethodInfo *mi)
     Il2CppObject *provider = info && provider_ctor ? il2cpp.object_new(provider_class) : NULL;
     Il2CppObject *task = NULL;
     if (provider) {
-        const bool steam = g_config->steam_url[0] != 0;
+        const bool steam = g_config->steam_login;
         int32_t platform = steam ? USERINFO_PLATFORM_STEAM : USERINFO_PLATFORM_PS4;
         void *info_args[3] = {&platform, il2cpp.string_new(steam ? g_config->steam_id : g_config->player_id),
                               il2cpp.string_new(g_config->player_name)};
@@ -228,7 +260,7 @@ static Il2CppObject *hook_init_provider(void *self, const MethodInfo *mi)
         LOG("server: can't make the login (%s)", err[0] ? err : "class or method missing");
         return finished_task(mi, NULL);
     }
-    LOG("server: logging in as \"%s\"%s", g_config->player_name, g_config->steam_url[0] ? " (Steam)" : "");
+    LOG("server: logging in as \"%s\"%s", g_config->player_name, g_config->steam_login ? " (Steam)" : "");
     return task;
 }
 
@@ -290,7 +322,7 @@ static Il2CppObject *hook_auth_token(void *self, const MethodInfo *mi)
         klass = bridge_find_class(NULL, "", "PlatformUserAuthTokenData");
         method = bridge_find_method(NULL, "", "PS4PlatformUserModel", "GetUserAuthToken", 0);
     }
-    if (g_config->steam_url[0] && g_applied) // a ticket only ever goes to the community server
+    if (g_config->steam_login && g_applied) // a ticket only ever goes to the community server
         return start_steam_login(method);
     return finished_task(method, token_data(klass, DUMMY_TOKEN));
 }
@@ -303,7 +335,7 @@ bool hook_named(const char *klass, const char *ns, const char *method, int argc,
     return addr && hook_install(method, addr, replacement, orig);
 }
 
-bool server_install(const BtConfig *config)
+bool server_install(BtConfig *config)
 {
     g_config = config;
     void *symbol = NULL;

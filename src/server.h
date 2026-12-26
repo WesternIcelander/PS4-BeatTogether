@@ -6,11 +6,18 @@
 #include "bridge/il2cpp_bridge.h"
 #include "config.h"
 
-// Installs the hooks. Main thread, right after il2cpp_init. `config` must stay valid.
-bool server_install(const BtConfig *config);
+// Installs the hooks. Main thread, right after il2cpp_init. `config` must stay valid; choosing
+// another server changes it.
+bool server_install(BtConfig *config);
 
 // The community server is in the game's network settings.
 bool server_applied(void);
+
+// Main thread. The name of the server in use, and of the next usable one in the config. NULL if there is none.
+const char *server_name(void);
+const char *server_next_name(void);
+// Uses the next server from now on and saves that. `network`: the game's NetworkConfigSO. false: nothing changed.
+bool server_use_next(void *network);
 
 // For the other hook files.
 // A finished Task<T> with this result, T an int or enum (or a struct that starts with one: the rest is 0). `method`: a
