@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "json.h"
 
@@ -110,6 +111,17 @@ static bool is_url(const char *s)
 {
     const char *host = strncmp(s, "http://", 7) == 0 ? s + 7 : strncmp(s, "https://", 8) == 0 ? s + 8 : NULL;
     return host && *host && *host != '/' && !strpbrk(s, " \t\r\n");
+}
+
+bool config_https_host(const BtConfig *c, const char *host)
+{
+    const char *const urls[] = {c->api_url, c->status_url, c->quickplay_url};
+    const size_t len = strcspn(host, ":");
+    for (size_t i = 0; len && i < sizeof(urls) / sizeof(urls[0]); i++)
+        if (strncmp(urls[i], "https://", 8) == 0 && strcspn(urls[i] + 8, ":/?#") == len &&
+            strncasecmp(urls[i] + 8, host, len) == 0)
+            return true;
+    return false;
 }
 
 static void trim_slash(char *s)

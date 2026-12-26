@@ -40,6 +40,7 @@ static uintptr_t g_get_level, g_put_bytes, g_is_connected, g_get_player, g_local
 static void (*orig_deserialize)(void *, void *, int32_t, void *, const MethodInfo *);
 static void (*orig_set_beatmap)(void *, const BeatmapKey *, const MethodInfo *);
 static void (*orig_set_data)(void *, void *, void *, bool, bool, void *, const MethodInfo *);
+static void (*orig_results)(void *, void *, BeatmapKey, bool, bool, const MethodInfo *);
 static void (*orig_asked)(void *, Il2CppString *, const MethodInfo *);
 
 // Song displays that show a missing song, to update them. The handles keep the objects' memory valid; a display the
@@ -51,6 +52,11 @@ static struct {
     char level_id[128];
 } g_shown[4];
 static char g_note[64], g_note_level[128];
+static struct {
+    void *characteristic; // an asset, never unloaded
+    int32_t difficulty;
+    char level_id[128]; // "" = the level that started is the real one
+} g_stood_in;
 
 static MpBeatmap *known(const char *hash)
 {
@@ -141,20 +147,15 @@ static void set_active(void *object, bool active)
         ((void (*)(void *, bool, const MethodInfo *))g_set_active)(object, active, NULL);
 }
 
-// BeatmapSelectionView.SetBeatmap (the next level, this player's suggestion): for a level it doesn't know, the game
-// leaves the previous song on display. LevelBar.Setup(BeatmapKey) is inlined here, so it can't be hooked itself.
-static void hook_set_beatmap(void *view, const BeatmapKey *key, const MethodInfo *mi)
+// For a level it doesn't know, LevelBar.Setup(BeatmapKey) leaves the previous song on display. This shows what the
+// other players said about it. False if the console has the level. (Setup is inlined, so it can't be hooked itself.)
+static bool show_missing(void *self, const BeatmapKey *key)
 {
-    orig_set_beatmap(view, key, mi);
-    void *self = AT(view, 0x20, void *); // _levelBar
-    if (!self)
-        return;
     g_levels_model = AT(self, 0x90, void *);
     static const char *const difficulties[] = {"Easy", "Normal", "Hard", "Expert", "Expert+"};
     const char *author = "", *name = missing_name(AT(self, 0x90, void *), key->level_id, &author);
-    remember(view, key, name != NULL);
     if (!name)
-        return;
+        return false;
     // Stop the previous song's cover from arriving late.
     if (AT(self, 0x98, void *))
         ((void (*)(void *, const MethodInfo *))g_cancel)(AT(self, 0x98, void *), NULL);
@@ -173,6 +174,38 @@ static void hook_set_beatmap(void *view, const BeatmapKey *key, const MethodInfo
     }
     if (AT(self, 0x78, bool))
         set_sprite(AT(self, 0x80, void *), AT(self, 0x88, void *));
+    return true;
+}
+
+// BeatmapSelectionView.SetBeatmap: the next level, this player's suggestion.
+static void hook_set_beatmap(void *view, const BeatmapKey *key, const MethodInfo *mi)
+{
+    orig_set_beatmap(view, key, mi);
+    void *bar = AT(view, 0x20, void *); // _levelBar
+    if (bar)
+        remember(view, key, show_missing(bar, key));
+}
+
+void song_info_stand_in(const char *level_id, void *characteristic, int difficulty)
+{
+    snprintf(g_stood_in.level_id, sizeof(g_stood_in.level_id), "%s", level_id ? level_id : "");
+    g_stood_in.characteristic = characteristic;
+    g_stood_in.difficulty = difficulty;
+}
+
+// MultiplayerResultsViewController.Init: gets the level that was started, which may be the stand-in.
+static void hook_results(void *self, void *data, BeatmapKey key, bool to_lobby, bool to_menu, const MethodInfo *mi)
+{
+    const bool stood_in = g_stood_in.level_id[0];
+    if (stood_in) {
+        key.characteristic = g_stood_in.characteristic;
+        key.difficulty = g_stood_in.difficulty;
+        key.level_id = il2cpp.string_new(g_stood_in.level_id);
+    }
+    orig_results(self, data, key, to_lobby, to_menu, mi);
+    void *bar = AT(self, 0x90, void *); // _levelBar
+    if (stood_in && bar)
+        show_missing(bar, &key);
 }
 
 // Shows a level again on the displays that have it as a missing song.
@@ -362,6 +395,8 @@ bool song_info_install(void)
            hook_named("LobbyPlayersDataModel", "", "HandleMenuRpcManagerGetRecommendedBeatmap", 1, (void *)hook_asked,
                       (void **)&orig_asked) &&
            hook_named("GameServerPlayerTableCell", "", "SetData", 5, (void *)hook_set_data, (void **)&orig_set_data) &&
+           hook_named("MultiplayerResultsViewController", "", "Init", 4, (void *)hook_results,
+                      (void **)&orig_results) &&
            hook_named("BeatmapSelectionView", "", "SetBeatmap", 1, (void *)hook_set_beatmap,
                       (void **)&orig_set_beatmap);
 }

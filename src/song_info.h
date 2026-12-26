@@ -14,6 +14,9 @@ void song_info_note(const char *level_id, const char *note);
 bool song_info_refresh(const char *level_id);
 // The other players said this difficulty needs a mod for notes off the grid, which crash the PS4 game.
 bool song_info_needs_unsupported(const char *level_id, const char *characteristic, int difficulty);
+// The level that starts is shown by a built-in stand-in, because this console doesn't have it: the results name the
+// real one. NULL: no stand-in.
+void song_info_stand_in(const char *level_id, void *characteristic, int difficulty);
 bool song_info_connected(void);
 // This player suggests a custom level: tell the others what it is, before the game sends the suggestion itself.
 // players_model: LobbyPlayersDataModel.

@@ -11,6 +11,7 @@
 #include "config.h"
 #include "custommaps.h"
 #include "download.h"
+#include "https.h"
 #include "log.h"
 #include "players.h"
 #include "server.h"
@@ -42,6 +43,8 @@ static void on_runtime_ready(void)
         LOG("server: not all hooks installed, see above");
         return;
     }
+    if (!https_install(&g_config))
+        LOG("https: not hooked: https:// servers may be refused on old firmware");
     if (!server_menu_install())
         LOG("server menu: not all hooks installed: the server can only be changed in the config file");
     if (!players_install(&g_config))

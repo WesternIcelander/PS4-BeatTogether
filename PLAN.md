@@ -41,10 +41,7 @@ Order agreed with Siggi (2026-12-25):
 5. **Server picker UI, lobbies over 5 players.**
    1. Server picker: done (2026-12-26).
    2. Lobbies over 5 players: done (2026-12-26).
-6. **`https://` community servers on old firmware** (Siggi, 2026-12-25: PS4 5.05 lacks the Let's Encrypt roots;
-   BeatSaverDownloader bundles its own). That trick covers only its own `sceHttp` connection. The game's server requests use
-   .NET `HttpClient` with Unity's TLS (`Mono.Unity.UnityTlsProvider.ValidateCertificate`), so the roots would have to be
-   added there. Not needed for `http://` servers: ours and the public one.
+6. **`https://` community servers** (Siggi, 2026-12-25: PS4 5.05 lacks the Let's Encrypt roots): done (2026-12-26), not tried on 5.05.
 
 ## Decisions (Siggi)
 
@@ -202,6 +199,20 @@ decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code
   Quick Play on our own server up to a level. Our server stopped during a level: "Server was shut down", back to the menu.
   "Cancel" during the server status check, then Online again.
 - Not tested: real players in a lobby over 5, the PS4 itself joining while a level is running.
-- Known, cosmetic: after only watching a song the PS4 lacks, the results show the stand-in's name ("Beat Saber", Easy).
+- After only watching a song the PS4 lacks, the results named the stand-in ("Beat Saber", Easy). Fixed 2026-12-26: they show the real song.
 - During the test with 20 players all of GoldHEN's services (FTP, klog) stopped at 03:22:58 while the game went on. Cause unknown; it
   was the moment the log was being fetched over FTP about once a second. Don't poll the log over FTP.
+
+## Step 6: `https://` servers (`src/https.c`)
+
+- The game's server requests use .NET `HttpClient` with Unity's TLS. When `UnityTlsProvider.ValidateCertificate` refuses the
+  certificate of the selected server, the hook runs the same check again with the bundled roots as `TrustAnchors`. Name, dates and
+  signatures are still checked. Other hosts, and servers with `http://`, aren't affected.
+- The roots (`src/roots.h`) are BeatSaverDownloader's: ISRG X1/X2 (Let's Encrypt), GTS R1/R4, GlobalSign.
+- **9.00 needs them too:** without them the game refused the Let's Encrypt certificate of `api.beatsaver.com` (2026-12-26).
+  So a server whose certificate comes from another CA may be refused on every firmware; then its root has to be added.
+- The game doesn't accept a certificate that names an IP address only as subjectAltName. Servers with a domain name aren't affected.
+- Checked on 9.00 with our server behind an https proxy and a throwaway root in a test build: status, login, joining a lobby and a
+  level work. Expired, wrong name and unknown root are refused with the game's connection error. With the normal build, the bundled
+  roots confirm `api.beatsaver.com`.
+- Not tested: PS4 5.05.

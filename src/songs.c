@@ -214,8 +214,12 @@ static void hook_start_level(void *self, void *mode, const BeatmapKey *key, void
                              void *before, void *after, void *finished, void *disconnected, const MethodInfo *mi)
 {
     BeatmapKey other;
+    song_info_stand_in(NULL, NULL, 0);
     if (!level) {
         if (stand_in(&other, &level)) {
+            Chart real;
+            chart_of(key, &real);
+            song_info_stand_in(real.level_id, key->characteristic, key->difficulty);
             LOG("songs: this console doesn't have the song: watching with a stand-in");
             key = &other;
             data = NULL;

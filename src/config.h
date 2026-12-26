@@ -64,6 +64,8 @@ bool config_parse(BtConfig *c, const char *text, size_t len, char *err, size_t e
 bool config_select(BtConfig *c, int index, char *err, size_t errcap);
 // The next server after the selected one that can be used, or -1 if there is no other.
 int config_next(const BtConfig *c);
+// Whether one of the selected server's https:// URLs is on this host ("name" or "name:port").
+bool config_https_host(const BtConfig *c, const char *host);
 // The config as JSON text. Returns the length, or 0 if it doesn't fit.
 size_t config_format(const BtConfig *c, char *out, size_t cap);
 // "bt-" + 32 hex digits.

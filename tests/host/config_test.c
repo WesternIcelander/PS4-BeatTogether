@@ -81,6 +81,13 @@ int main(void)
     assert(!PARSE(LIST("three", "")) && !PARSE("{\"servers\":{}}") && !PARSE("{\"servers\":[{}]}") && err[0]);
     assert(PARSE("{\"apiUrl\":\"http://a\"}") && c.server_count == 1 && config_next(&c) == -1);
 
+    // Only the selected server's https:// hosts get the bundled root certificates.
+    assert(PARSE("{\"apiUrl\":\"https://Bt.example:8443/x\",\"statusUrl\":\"http://plain.example/s\"}"));
+    assert(!config_https_host(&c, "bt.example")); // not selected yet
+    assert(config_select(&c, 0, err, sizeof(err)) && config_https_host(&c, "bt.example"));
+    assert(config_https_host(&c, "bt.example:443") && !config_https_host(&c, "plain.example"));
+    assert(!config_https_host(&c, "bt.exampl") && !config_https_host(&c, "bt.example.org") && !config_https_host(&c, ""));
+
     // Steam login: all three members, or none.
 #define STEAM(url, key, id) (PARSE("{\"apiUrl\":\"http://a\",\"steamToolUrl\":\"" url "\",\"steamToolKey\":\"" key \
                                    "\",\"steamId\":\"" id "\"}") && config_select(&c, c.selected, err, sizeof(err)))
