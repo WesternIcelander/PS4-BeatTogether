@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <OutputPath>../../build/test-bots/bin/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- A clone of https://github.com/BeatTogether/BeatTogether.DedicatedServer (tested with 546c00d): its packets and ENet. -->
+    <ServerSource Condition="'$(ServerSource)' == ''">../../build/DedicatedServer</ServerSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(ServerSource)/BeatTogether.DedicatedServer.Messaging/BeatTogether.DedicatedServer.Messaging.csproj" />
+    <ProjectReference Include="$(ServerSource)/BeatTogether.DedicatedServer.Ignorance/BeatTogether.DedicatedServer.Ignorance.csproj" />
+  </ItemGroup>
+</Project>

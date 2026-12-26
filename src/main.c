@@ -12,6 +12,7 @@
 #include "custommaps.h"
 #include "download.h"
 #include "log.h"
+#include "players.h"
 #include "server.h"
 #include "server_menu.h"
 #include "song_info.h"
@@ -43,6 +44,8 @@ static void on_runtime_ready(void)
     }
     if (!server_menu_install())
         LOG("server menu: not all hooks installed: the server can only be changed in the config file");
+    if (!players_install(&g_config))
+        LOG("players: not all hooks installed: levels with more than five players may crash");
     if (!songs_install())
         LOG("songs: not all hooks installed: no custom songs in lobbies");
     else if (!song_info_install())

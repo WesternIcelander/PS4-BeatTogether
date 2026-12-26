@@ -21,7 +21,7 @@ int main(void)
     assert(config_select(&c, c.selected, err, sizeof(err)));
     assert(!strcmp(c.api_url, "http://10.0.0.2:8989") && !strcmp(c.status_url, "http://10.0.0.2:8989/status"));
     assert(!strcmp(c.quickplay_url, "http://10.0.0.2:8989/status/mp_override.json"));
-    assert(c.max_players == 5 && !strcmp(c.player_name, "PS4 Player"));
+    assert(c.max_players == 20 && !strcmp(c.player_name, "PS4 Player"));
 
     assert(PARSE("{\"apiUrl\":\"10.0.0.2:8989\"}") && !config_select(&c, c.selected, err, sizeof(err)));
     assert(PARSE("{\"apiUrl\":\"http:///x\"}") && !config_select(&c, c.selected, err, sizeof(err)));
@@ -68,7 +68,7 @@ int main(void)
 #define TOOL ",\"steamToolUrl\":\"http://10.0.0.2:8990\",\"steamToolKey\":\"00112233445566778899aabbccddeeff\"," \
     "\"steamId\":\"76561190000000000\""
     assert(PARSE(LIST("one", "")) && c.server_count == 4 && c.selected == 0);
-    assert(config_select(&c, 0, err, sizeof(err)) && !strcmp(c.api_url, "http://a") && c.max_players == 5);
+    assert(config_select(&c, 0, err, sizeof(err)) && !strcmp(c.api_url, "http://a") && c.max_players == 20);
     assert(config_next(&c) == 3 && c.selected == 0);
     d = c;
     assert(!config_select(&c, 1, err, sizeof(err)) && !config_select(&c, 2, err, sizeof(err)) && !memcmp(&c, &d, sizeof(c)));

@@ -9,10 +9,10 @@ this repo on 2026-12-25.
 
 - **`PLAN.md`** has the steps, their status, Siggi's decisions and the findings. Write new decisions there.
 - **Code:** `src/config.*` (the config `/data/beatsaber/beattogether.json`), `src/server.c` (server and login hooks;
-  installed only when a server is selected), `src/server_menu.c` (choosing the server in the game), `src/main.c` (starts
+  installed only when a server is selected), `src/server_menu.c` (choosing the server in the game), `src/players.c` (more than five players), `src/main.c` (starts
   the IL2CPP bridge), `src/log.c` (`/data/beatsaber/beattogether.log`, read it over FTP).
 - **Build and test:** `docker/build.sh SHARED=../Shared` → `bin/beattogether.prx`; host test `tests/host/run.sh`; own server
-  `tools/server/run.sh <LAN address of the PC>` (stop it after testing: `docker stop bt-server`).
+  `tools/server/run.sh <LAN address of the PC>` (stop it after testing: `docker stop bt-server`); simulated players for it: `tools/test-bots`.
 
 ## Background
 

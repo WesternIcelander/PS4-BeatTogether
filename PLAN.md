@@ -17,6 +17,7 @@ Online multiplayer on PS4 through a community (BeatTogether) server, as the PC m
 | Step 4a: song info | ✅ On our own server with a PC: names of missing songs shown. Songs picked on the PS4 are selected since 2026-12-26 (found by Cinema; checked alone in a lobby up to Start) |
 | Step 4b: automatic downloads | ✅ On our own server with a PC as host: the picked song was downloaded and reported as ready in 3.3 s. Not played yet; failures not tested |
 | Step 5a: server picker | ✅ On the console: our own server and the public one, both directions, with the right login for each; the choice survives a restart |
+| Step 5b: lobbies over 5 players | ✅ On the console with simulated players on our own server: levels with 3, 8 and 20 players, two in a row in the lobby of 20. Seen on a flat screen only, sound not checked |
 
 ## Steps
 
@@ -39,7 +40,7 @@ Order agreed with Siggi (2026-12-25):
    2. Automatic downloads (BeatSaverDownloader's API); a song that can't be downloaded or played is only watched.
 5. **Server picker UI, lobbies over 5 players.**
    1. Server picker: done (2026-12-26).
-   2. Lobbies over 5 players: open.
+   2. Lobbies over 5 players: done (2026-12-26).
 6. **`https://` community servers on old firmware** (Siggi, 2026-12-25: PS4 5.05 lacks the Let's Encrypt roots;
    BeatSaverDownloader bundles its own). That trick covers only its own `sceHttp` connection. The game's server requests use
    .NET `HttpClient` with Unity's TLS (`Mono.Unity.UnityTlsProvider.ValidateCertificate`), so the roots would have to be
@@ -182,3 +183,21 @@ decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code
   dialog offered "Use BeatTogether", which worked.
 - A server that doesn't answer at all (the PC drops the connection) keeps "Checking Server Status" up for about a minute
   before the dialog comes. That is the game's own timeout. Not tested: "Cancel" during that time.
+
+## Step 5b: lobbies over 5 players (`src/players.c`)
+
+- `maxPlayers` per server (default 20, like BeatTogether on PC) is the most "Create Server" offers. The game's own limit of 5
+  is compiled into the form, so the chosen number is put back after the form is read.
+- The game's animations have tracks for 4 other players, and IL2CPP on PS4 has no array bounds checks. The hooks that keep
+  bigger levels from reading past those arrays work in any lobby, not only in ones made on the PS4.
+  - Intro: everyone appears, in even batches on muted copies of the timeline.
+  - Outro: 4 others are animated and 5 stand on the pyramid. The rest stay on their platforms, with name and score.
+    The results table lists everyone.
+- Lobby: the circle grows with the lobby and the screens in the middle grow with it (MultiplayerCore's radii).
+- With an even number of players the game leaves one spot empty. PC mods close that gap; here the function is inlined
+  everywhere, so it stays.
+- The game itself turns another player's score into 0 when it is higher than the song allows (`HandleRpcLevelFinished`).
+- **Simulated players:** `tools/test-bots` (needs a clone of BeatTogether.DedicatedServer, see the .csproj). Only for our own server.
+- Not tested: real players in a lobby over 5, a level joined while it is running, players leaving during a level.
+- During the test with 20 players all of GoldHEN's services (FTP, klog) stopped at 03:22:58 while the game went on. Cause unknown; it
+  was the moment the log was being fetched over FTP about once a second. Don't poll the log over FTP.

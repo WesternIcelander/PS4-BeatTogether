@@ -6,7 +6,7 @@
 #include "json.h"
 
 #define DEFAULT_NAME "PS4 Player"
-#define DEFAULT_MAX_PLAYERS 5
+#define DEFAULT_MAX_PLAYERS 20 // as BeatTogether on PC
 
 // Copies a string member; false if it doesn't fit (a cut URL or id would be a different one).
 static bool get_str(const JsonNode *root, const char *key, char *out, size_t cap, char *err, size_t errcap)

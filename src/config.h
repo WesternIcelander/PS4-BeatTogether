@@ -9,7 +9,7 @@
 //         "name": "Home",
 //         "apiUrl": "http://192.168.0.10:8989", the server's API
 //         "statusUrl": "",                      "" = apiUrl + "/status"
-//         "maxPlayers": 5,
+//         "maxPlayers": 20,                     the most "Create Server" offers
 //         "steamLogin": false                   true: log in as the Steam account below, for servers that check logins
 //       }
 //     ],
