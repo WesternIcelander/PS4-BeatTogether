@@ -15,9 +15,9 @@ Online multiplayer on PS4 through a community (BeatTogether) server, as the PC m
 | Step 2: Steam login | ✅ Our own server with login checks on, and the public BeatTogether server: the PS4 created a lobby there and left (one player) |
 | Step 3: custom songs everyone has | ✅ On our own server, one player: play a custom song, an unplayable one is refused. With a PC (1.40.8) in the lobby: both played a custom song (2026-12-25) |
 | Step 4a: song info | ✅ On our own server with a PC: names of missing songs shown. Songs picked on the PS4 are selected since 2026-12-26 (found by Cinema; checked alone in a lobby up to Start) |
-| Step 4b: automatic downloads | ✅ On our own server with a PC as host: the picked song was downloaded and reported as ready in 3.3 s. Not played yet; failures not tested |
+| Step 4b: automatic downloads | ✅ On our own server with a PC as host: the picked song was downloaded and reported as ready in 3.3 s. With a simulated host: a song downloaded in 1.8 s and then played; a song BeatSaver doesn't have (404) was only watched (2026-12-26) |
 | Step 5a: server picker | ✅ On the console: our own server and the public one, both directions, with the right login for each; the choice survives a restart |
-| Step 5b: lobbies over 5 players | ✅ On the console with simulated players on our own server: levels with 3, 8 and 20 players, two in a row in the lobby of 20. Seen on a flat screen only, sound not checked |
+| Step 5b: lobbies over 5 players | ✅ On the console with simulated players on our own server: levels with 3, 8 and 20 players, two in a row in the lobby of 20; players leaving and joining during a level. Seen on a flat screen only, sound not checked |
 
 ## Steps
 
@@ -182,7 +182,7 @@ decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code
   server: lobby created with a new Steam ticket; back on our own: lobby created without one. With our server stopped the
   dialog offered "Use BeatTogether", which worked.
 - A server that doesn't answer at all (the PC drops the connection) keeps "Checking Server Status" up for about a minute
-  before the dialog comes. That is the game's own timeout. Not tested: "Cancel" during that time.
+  before the dialog comes. That is the game's own timeout. "Cancel" works during that time.
 
 ## Step 5b: lobbies over 5 players (`src/players.c`)
 
@@ -198,6 +198,10 @@ decompiled; the PS4 dump. The mods are MIT: keep their notices when porting code
   everywhere, so it stays.
 - The game itself turns another player's score into 0 when it is higher than the song allows (`HandleRpcLevelFinished`).
 - **Simulated players:** `tools/test-bots` (needs a clone of BeatTogether.DedicatedServer, see the .csproj). Only for our own server.
-- Not tested: real players in a lobby over 5, a level joined while it is running, players leaving during a level.
+- Checked with simulated players (2026-12-26): three of nine left during a level and two joined; the late ones played the next one.
+  Quick Play on our own server up to a level. Our server stopped during a level: "Server was shut down", back to the menu.
+  "Cancel" during the server status check, then Online again.
+- Not tested: real players in a lobby over 5, the PS4 itself joining while a level is running.
+- Known, cosmetic: after only watching a song the PS4 lacks, the results show the stand-in's name ("Beat Saber", Easy).
 - During the test with 20 players all of GoldHEN's services (FTP, klog) stopped at 03:22:58 while the game went on. Cause unknown; it
   was the moment the log was being fetched over FTP about once a second. Don't poll the log over FTP.

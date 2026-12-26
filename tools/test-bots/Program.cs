@@ -2,6 +2,10 @@
 // accept any song, move a little and finish each level after a while with different scores.
 //
 //   dotnet run --project tools/test-bots -- <api url> <lobby code> [players = 7] [seconds per level = 40]
+//       [players who leave during the first level = 0] [players who join during it = 0]
+//
+// Instead of a code, "new:<level id>/<difficulty 0-4>,..." opens a lobby whose host is Bot 1. When somebody else joins, it picks
+// those levels one after the other and is ready 10 seconds after each pick. "new" alone picks nothing.
 //
 // Never use this on somebody else's server.
 
@@ -31,22 +35,49 @@ if (!System.Net.IPAddress.TryParse(api.Host, out var address) || !IsPrivate(addr
     return 1;
 }
 int count = args.Length > 2 ? int.Parse(args[2]) : 7, seconds = args.Length > 3 ? int.Parse(args[3]) : 40;
+int leaving = args.Length > 4 ? int.Parse(args[4]) : 0, late = args.Length > 5 ? int.Parse(args[5]) : 0;
 bool stop = false;
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop = true; };
+
+string code = args[1];
+var picks = new List<(string Level, int Difficulty)>();
+if (code == "new" || code.StartsWith("new:"))
+{
+    foreach (string pick in code[3..].TrimStart(':').Split(',', StringSplitOptions.RemoveEmptyEntries))
+        picks.Add((pick[..pick.LastIndexOf('/')], int.Parse(pick[(pick.LastIndexOf('/') + 1)..])));
+    code = "";
+}
 
 Library.Initialize();
 using var http = new HttpClient();
 var bots = new List<Bot>();
 for (int i = 1; i <= count && !stop; i++)
 {
-    bots.Add(await Bot.Join(http, api, args[1], i, seconds));
+    bots.Add(await Bot.Join(http, api, code, i, seconds));
+    if (code == "")
+    {
+        code = bots[0].Code;
+        bots[0].Picks = new(picks);
+        Console.WriteLine($"lobby {code}");
+    }
+    // One after the other, from five seconds into the level.
+    if (i <= leaving)
+        bots[^1].LeaveAfter = 4000 + i * 1000;
     // The others have to stay connected while the next one joins.
     for (int j = 0; j < 20; j++)
         bots.ForEach(b => b.Update());
 }
 Console.WriteLine($"{bots.Count} bots");
 while (!stop && bots.Any(b => b.Alive))
+{
     bots.ForEach(b => b.Update());
+    if (late > 0 && bots.Any(b => b.Played > 8000))
+    {
+        late--;
+        bots.Add(await Bot.Join(http, api, code, bots.Count + 1, seconds));
+        Console.WriteLine("joining during the level");
+    }
+}
 bots.ForEach(b => b.Leave());
 Library.Deinitialize();
 return 0;
@@ -66,12 +97,18 @@ sealed class Bot
     private readonly int _number, _seconds;
     private Peer _peer;
     private string _session = "";
-    private bool _joined;
+    private bool _joined, _saidReady;
+    private long _nextPick = long.MaxValue, _readyAt = long.MaxValue;
     private long _offset; // server time - own time
     private long _levelStart = -1, _nextPose, _nextScore;
     private byte _pose, _score;
 
     public bool Alive { get; private set; } = true;
+    public string Code { get; private set; } = "";
+    public Queue<(string Level, int Difficulty)> Picks { get; set; } = new();
+    public long LeaveAfter { get; set; } = long.MaxValue; // ms into a level
+    private bool Ready => _nextPick == long.MaxValue ? Picks.Count == 0 : Now >= _readyAt;
+    public long Played => _levelStart < 0 ? 0 : ServerTime - _levelStart;
 
     private Bot(int number, int seconds) => (_number, _seconds, _id, _name) = (number, seconds, $"bot{number}", $"Bot {number}");
 
@@ -81,9 +118,13 @@ sealed class Bot
         var response = await http.PostAsJsonAsync(new Uri(api, "/beat_saber_get_multiplayer_instance"), new
         {
             version = "1.40.8", service_environment = 0, single_use_auth_token = "bot", user_id = bot._id, auth_user_id = bot._id,
-            platform = 0, private_game_code = code, private_game_secret = "", ticket_id = "", placement_id = "",
+            platform = 0, private_game_code = code, private_game_secret = code == "" ? Guid.NewGuid().ToString("N") : "", ticket_id = "", placement_id = "",
             beatmap_level_selection_mask = new { },
-            gameplay_server_configuration = new { max_player_count = 5 },
+            gameplay_server_configuration = new
+            {
+                max_player_count = 10, discovery_policy = 1, invite_policy = 1, gameplay_server_mode = 1, song_selection_mode = 2,
+                gameplay_server_control_settings = 3,
+            },
             gamelift_region_latencies = new { },
         });
         string text = await response.Content.ReadAsStringAsync();
@@ -91,6 +132,7 @@ sealed class Bot
         if (!json.TryGetProperty("player_session_info", out var info) || info.GetProperty("port").GetInt32() <= 0)
             throw new InvalidOperationException($"{bot._name} can't join: {text}");
         bot._session = info.GetProperty("player_session_id").GetString()!;
+        bot.Code = info.GetProperty("private_game_code").GetString()!;
         var target = new Address { Port = (ushort)info.GetProperty("port").GetInt32() };
         target.SetIP(info.GetProperty("dns_name").GetString()!.Split(':')[0]);
         bot._host.Create(1, 2);
@@ -131,8 +173,9 @@ sealed class Bot
 
     public void Leave()
     {
-        if (Alive)
-            _peer.DisconnectNow(0);
+        if (!Alive)
+            return;
+        _peer.DisconnectNow(0);
         _host.Dispose();
         Alive = false;
     }
@@ -157,8 +200,9 @@ sealed class Bot
                     break;
                 registry = sub;
             }
-            // The server only writes these two; its classes can't read them.
-            if (packet is null or SetPlayersPermissionConfigurationPacket or SetGameplaySceneSyncFinishedPacket)
+            // The server only writes these; its classes can't read them.
+            if (packet is null or SetPlayersPermissionConfigurationPacket or SetGameplaySceneSyncFinishedPacket
+                or SetPlayerDidConnectLatePacket)
                 continue;
             try { packet.ReadFrom(ref body); }
             catch (Exception e) { Console.WriteLine($"{_name}: {packet.GetType().Name}: {e.Message}"); continue; }
@@ -184,6 +228,9 @@ sealed class Bot
                     Console.WriteLine($"{_name}: joined");
                 }
                 break;
+            case PlayerConnectedPacket other when !other.UserId.StartsWith("bot") && _nextPick == long.MaxValue:
+                _nextPick = Now + 5000;
+                break;
             case PingPacket ping:
                 Send(new PongPacket { PingTime = ping.PingTime });
                 break;
@@ -191,7 +238,7 @@ sealed class Bot
                 Send(new SetIsInLobbyPacket { SyncTime = ServerTime, IsInLobby = true });
                 break;
             case GetIsReadyPacket:
-                Send(new SetIsReadyPacket { SyncTime = ServerTime, IsReady = true });
+                Send(new SetIsReadyPacket { SyncTime = ServerTime, IsReady = Ready });
                 break;
             case GetIsEntitledToLevelPacket level:
                 Send(new SetIsEntitledToLevelPacket { SyncTime = ServerTime, LevelId = level.LevelId, Entitlement = EntitlementStatus.Ok });
@@ -226,9 +273,11 @@ sealed class Bot
     private void Lobby()
     {
         _levelStart = -1;
+        if (_nextPick != long.MaxValue)
+            (_nextPick, _readyAt) = (Now + 5000, long.MaxValue);
         Send(new PlayerStatePacket { PlayerState = State(false) });
         Send(new SetIsInLobbyPacket { SyncTime = ServerTime, IsInLobby = true });
-        Send(new SetIsReadyPacket { SyncTime = ServerTime, IsReady = true });
+        Send(new SetIsReadyPacket { SyncTime = ServerTime, IsReady = Ready });
     }
 
     private static PlayerStateHash State(bool level)
@@ -259,9 +308,31 @@ sealed class Bot
                 },
             }, false);
         }
+        if (_levelStart < 0 && Now >= _nextPick && Picks.TryDequeue(out var pick))
+        {
+            (_nextPick, _readyAt) = (Now + 30000, Now + 10000);
+            Console.WriteLine($"{_name}: picks {pick.Level}");
+            Send(new SetRecommendedBeatmapPacket
+            {
+                SyncTime = ServerTime,
+                BeatmapIdentifier = new BeatmapIdentifier
+                {
+                    LevelId = pick.Level, Characteristic = "Standard", Difficulty = (BeatmapDifficulty)pick.Difficulty,
+                },
+            });
+        }
+        if (_readyAt != long.MaxValue && Now >= _readyAt && !_saidReady)
+            Send(new SetIsReadyPacket { SyncTime = ServerTime, IsReady = true });
+        _saidReady = Ready;
         if (_levelStart < 0 || ServerTime < _levelStart)
             return;
-        long played = ServerTime - _levelStart;
+        long played = Played;
+        if (played >= LeaveAfter)
+        {
+            Console.WriteLine($"{_name}: leaving during the level");
+            Leave();
+            return;
+        }
         // Low: the game turns scores the song doesn't allow into 0.
         int score = (int)(played * (10 + _number) / 30);
         if (Now >= _nextScore)
